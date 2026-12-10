@@ -29,51 +29,13 @@ Assistant qui agit (« compresse, ajoute un pied de page Bates et signe » → p
 ## v1.2 — disponible ✅
 Signatures multiples : chaque nouvelle signature est ajoutée par enregistrement incrémental, les précédentes restent valides ; enregistrement audio synchronisé (cours, réunion) relié aux annotations ; traduction d'un PDF en gardant sa mise en page ; continuité entre appareils (reprendre à la même page, lecture suivie) ; questions sur une image et graphique → Excel avec un modèle de vision local ; détecteur de falsification (signatures vérifiées, révisions, chiffres dans une police isolée) ; empreinte d'authenticité par QR code ; examen oral (questions lues, réponse au micro, correction) ; planning de révision jusqu'à l'examen (.ics) ; remplissage d'un formulaire à la voix ; création d'un formulaire PDF en une phrase.
 
+## v1.3 — disponible ✅
+Modification d'un paragraphe entier avec réagencement du texte ; écriture manuscrite → texte, formule manuscrite → LaTeX ; historique du document (revenir à n'importe quel état) ; copies tracées par destinataire (retrouver l'origine d'une fuite) ; partage éphémère en lecture seule ; mode classe (plusieurs élèves, annotations relayées) ; carte des connaissances de la bibliothèque ; extensions (outils ajoutés par un script) ; résumé de la page affichée ; lisibilité du document ; écoute mains libres (voiture, casque) ; télécommande sur téléphone ou montre ; scan avec capture automatique et nom automatique ; PDF interactif de révision (réponses repliées, QCM à cocher) ; mode zen (ambiance, Pomodoro, statistiques de lecture).
+
 ## Prochaines idées 💡
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne
-- [ ] Modification du texte avec ré-agencement automatique des paragraphes
-- [ ] **Widgets natifs** d'écran d'accueil (Android AppWidget, iOS WidgetKit) : derniers documents, fiches du jour
+- [ ] Réagencement du texte sur toute la page (les paragraphes suivants se décalent)
 - [ ] **Reconnaissance vocale 100 % locale** (Whisper en WebGPU)
-- [ ] Relecture à plus de deux appareils, curseurs des autres relecteurs
-- [ ] Détection des signatures manquantes
-- [ ] Surlignage synchronisé avec la lecture à voix haute
-- [ ] **Extensions** : API de plugins pour ajouter des outils
-
-## v0.4 — compléter les fondamentaux
-- [ ] Déplacer / redimensionner / modifier une annotation existante
-- [ ] Annotations natives éditables (Highlight, Ink, Square…) en plus de l'aplatissement
-- [ ] Import / export XFDF des commentaires
-- [ ] Recherche avancée : expressions régulières, tous les onglets ouverts
-- [ ] Édition du texte existant du PDF
-- [ ] Mesure de surfaces et de périmètres
-- [ ] Conversion Office → PDF locale (LibreOffice WebAssembly)
-- [ ] Linéarisation (affichage web rapide), extraction des images non JPEG
-- [ ] Actions en lot (appliquer une suite d'outils à plusieurs fichiers)
-- [ ] Internationalisation (anglais, espagnol…)
-
-## v0.5 — lecture augmentée
-- [ ] **Recherche sémantique** avec embeddings locaux (transformers.js) en plus de BM25
-- [ ] **Vision locale** : expliquer un graphique, un tableau ou une formule (modèle multimodal WebGPU)
-- [ ] Reflow intelligent des PDF à colonnes, tableaux et formules (mobile)
-- [ ] Références et notes de bas de page en aperçu au survol, même sans lien dans le PDF
-- [ ] Extraction de tableaux vers CSV / Excel
-- [ ] Répétition espacée des fiches de révision générées
-- [ ] Graphe de connaissances reliant les annotations de tous les documents
-
-## v0.6 — accessibilité et conformité
-- [ ] Vérification et balisage PDF/UA assisté par IA (European Accessibility Act)
-- [ ] Génération de textes alternatifs pour les images
-- [ ] Export PDF/A pour l'archivage
-- [ ] Signature électronique certifiée (PAdES), vérification des signatures, prépresse (PDF/X)
-- [ ] Demande de signatures à des tiers sans serveur (lien P2P chiffré)
-
-## v1.0 — partout
-- [ ] Publication sur Microsoft Store, Mac App Store, Google Play et App Store
-- [ ] Scan mobile avec détection des bords et correction de perspective
-- [ ] **Collaboration temps réel pair-à-pair** chiffrée de bout en bout (CRDT / WebRTC), sans serveur
-- [ ] Synchronisation optionnelle des annotations via un dossier choisi (Drive, Nextcloud…)
-- [ ] Extensions (plugins) pour ajouter des outils
-- [ ] Agent documentaire local : « remplis ce formulaire à partir de ce document », « compare ces 5 contrats »
-
-Vous voulez aider sur un de ces points ? Ouvrez une *issue* pour en discuter.
+- [ ] **Widgets natifs** d'écran d'accueil et application montre native (watchOS, Wear OS)
+- [ ] Vérification de la confiance des certificats avec la liste européenne eIDAS

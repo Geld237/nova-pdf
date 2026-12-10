@@ -47,7 +47,14 @@ import { download, extractPages, baseName, assemblePages, imagesToPdf } from './
 import { textToPdf } from './pdf/advanced';
 import { findDefinition, type Definition } from './insights';
 import { followState } from './components/SharePanel';
+import { allPeers, broadcast, classroom } from './classroom';
+import type { Peer } from './p2p';
 import { DefinePopover } from './components/DefinePopover';
+import { ParagraphEditor, paragraphAt } from './components/ParagraphEdit';
+import { inkToCanvas, nearbyInk, recognizeHandwriting } from './handwriting';
+import { HistoryPanel, labelNext, recordHistory } from './components/History';
+import { ZenOverlay, tickReading } from './components/Zen';
+import type { TBlock } from './pdf/layoutTranslate';
 import { AudioChip, audioStamp } from './components/AudioBar';
 import { fmtMs, playAt } from './audioNotes';
 import { identity, movePages, remapAnnotations, type LayoutItem } from './pageLayout';
@@ -66,6 +73,8 @@ interface DocState {
   fingerprint: string;
   annotations: Annotation[];
   undo: Annotation[][];
+  /** lecture éphémère reçue d'un autre appareil : fermée à l'échéance, sans export */
+  ephemeral?: { until: number; key: string };
   redo: Annotation[][];
   dirty: boolean;
   handle?: FileSystemFileHandle;
@@ -492,7 +501,7 @@ export default function App() {
       const st = d && !a0.audio ? audioStamp(d.fingerprint) : undefined;
       const a = st ? { ...a0, audio: st } : a0;
       setAnns((l) => [...l, a]);
-      if (d?.review) session.peer?.send({ type: 'ann-add', fp: d.fingerprint, ann: a });
+      if (d?.review) broadcast({ type: 'ann-add', fp: d.fingerprint, ann: a });
     },
     [setAnns],
   );
@@ -500,7 +509,7 @@ export default function App() {
     (id: string) => {
       setAnns((l) => l.filter((a) => a.id !== id));
       const d = docRef.current;
-      if (d?.review) session.peer?.send({ type: 'ann-del', fp: d.fingerprint, id });
+      if (d?.review) broadcast({ type: 'ann-del', fp: d.fingerprint, id });
     },
     [setAnns],
   );
@@ -509,8 +518,8 @@ export default function App() {
       setAnns((l) => l.map((x) => (x.id === a.id ? a : x)));
       const d = docRef.current;
       if (d?.review) {
-        session.peer?.send({ type: 'ann-del', fp: d.fingerprint, id: a.id });
-        session.peer?.send({ type: 'ann-add', fp: d.fingerprint, ann: a });
+        broadcast({ type: 'ann-del', fp: d.fingerprint, id: a.id });
+        broadcast({ type: 'ann-add', fp: d.fingerprint, ann: a });
       }
     },
     [setAnns],
@@ -519,11 +528,24 @@ export default function App() {
 
   // Messages de l'appareil connecté : relecture partagée, documents à signer
   useEffect(() => {
-    let off: (() => void) | undefined;
+    let offs: (() => void)[] = [];
     const attach = () => {
-      off?.();
-      off = session.peer?.on(async (m) => {
-        if (m.type === 'continue-here') {
+      offs.forEach((f) => f());
+      offs = allPeers().map((peer: Peer) => peer.on(async (m) => {
+        if (m.type === 'remote-key') {
+          // télécommande (téléphone, montre) : touches de présentation
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: String(m.key), bubbles: true }));
+        } else if (m.type === 'ephemeral-open') {
+          const id = await loadInto(m.bytes as Uint8Array, String(m.name), undefined, undefined, undefined, { forceNew: true, startPage: 0 });
+          if (id) patchDoc(id, { ephemeral: { until: Number(m.until), key: String(m.key) } });
+          notify(`Lecture éphémère de « ${m.name} » jusqu'à ${new Date(Number(m.until)).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
+        } else if (m.type === 'ephemeral-revoke') {
+          const d = docsRef.current.find((x) => x.ephemeral?.key === m.key);
+          if (d) {
+            await closeDoc(d.id, true);
+            notify('Le partage éphémère a été retiré par son auteur.');
+          }
+        } else if (m.type === 'continue-here') {
           await loadInto(m.bytes as Uint8Array, String(m.name), undefined, undefined, undefined, {
             annotations: (m.annotations as Annotation[]) ?? undefined,
             forceNew: true,
@@ -555,14 +577,18 @@ export default function App() {
                   },
             ),
           );
+          // mode classe : l'enseignant relaie aux autres élèves
+          if (classroom.peers.includes(peer)) broadcast(m, peer);
         }
-      }) as (() => void) | undefined;
+      }));
     };
     attach();
     session.listeners.add(attach);
+    classroom.listeners.add(attach);
     return () => {
-      off?.();
+      offs.forEach((f) => f());
       session.listeners.delete(attach);
+      classroom.listeners.delete(attach);
     };
   }, [loadInto, notify]);
   const undo = () =>
@@ -584,6 +610,7 @@ export default function App() {
   // ----- Enregistrement --------------------------------------------------------
   const getBytes = useCallback(async () => {
     if (!doc) throw new Error('Aucun document');
+    if (doc.ephemeral) throw new Error('Document en lecture éphémère : enregistrement, export et impression sont désactivés.');
     return applyAnnotations(doc.bytes, doc.annotations, doc.pdf);
   }, [doc]);
 
@@ -845,6 +872,7 @@ export default function App() {
         texts: doc.texts,
         getBytes,
         replace: async (bytes, label) => {
+          labelNext(label);
           await loadInto(bytes, doc.name, doc.id);
           notify(label);
         },
@@ -852,6 +880,7 @@ export default function App() {
         annotations: doc.annotations,
         applyLayout: (items, label, sources) => applyLayout(items, label, sources),
         replaceKeep: async (bytes, label, annotations) => {
+          labelNext(label);
           await loadInto(bytes, doc.name, doc.id, undefined, undefined, { annotations });
           notify(label);
         },
@@ -950,6 +979,7 @@ export default function App() {
   // ----- Pages : toute modification de pages garde les annotations modifiables (et peut être annulée)
   const layoutUndo = useRef<Record<string, { bytes: Uint8Array; annotations: Annotation[]; label: string }[]>>({});
   const applyLayout = async (items: LayoutItem[], label: string, sources: Uint8Array[] = []) => {
+    labelNext(label);
     const d = docsRef.current.find((x) => x.id === activeId);
     if (!d) return;
     if (!items.length) return notify('Un document doit garder au moins une page.');
@@ -1030,6 +1060,68 @@ export default function App() {
   };
   const [translateLang, setTranslateLang] = useState<string | undefined>();
   const panelCloseTimer = useRef<number | undefined>(undefined);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [zen, setZen] = useState(false);
+  const pageRef = useRef(0);
+  pageRef.current = page;
+  useEffect(() => {
+    const on = () => setZen(true);
+    window.addEventListener('nova:zen', on);
+    return () => window.removeEventListener('nova:zen', on);
+  }, []);
+  // statistiques de lecture : temps passé (onglet visible) et pages vues
+  useEffect(() => {
+    const t = setInterval(() => {
+      const d = docRef.current;
+      if (d && document.visibilityState === 'visible') tickReading(30000, pageRef.current, d.fingerprint);
+    }, 30000);
+    return () => clearInterval(t);
+  }, []);
+  const [paraEdit, setParaEdit] = useState<{ page: number; block: TBlock; family: string } | null>(null);
+  const convertInk = async (seed: Annotation, mode: 'text' | 'latex') => {
+    const d = docRef.current;
+    if (!d) return;
+    const group = nearbyInk(d.annotations, seed);
+    const { canvas, box } = inkToCanvas(group);
+    notify(mode === 'latex' ? 'Lecture de la formule…' : 'Lecture de l’écriture…');
+    try {
+      const txt = await recognizeHandwriting(canvas, ai, mode, settings.ocrLang);
+      if (!txt) return notify('Écriture illisible.');
+      const value = await ui.prompt(mode === 'latex' ? 'Formule en LaTeX (copiez-la ou validez pour la poser sur la page) :' : 'Texte reconnu (corrigez si besoin) :', txt);
+      if (value == null) return;
+      if (mode === 'latex') navigator.clipboard?.writeText(value).catch(() => {});
+      const size = Math.max(9, Math.min(28, box.h * 0.6));
+      setAnns((l) => [
+        ...l.filter((a) => !group.includes(a)),
+        { id: Math.random().toString(36).slice(2, 10), page: seed.page, kind: 'text', color: seed.color, opacity: 1, strokeWidth: 1, rect: { x: box.x, y: box.y, w: Math.max(box.w, value.length * size * 0.55), h: size * 1.3 }, text: value, fontSize: size, fontFamily: mode === 'latex' ? 'mono' : 'sans', createdAt: Date.now() },
+      ]);
+    } catch (e) {
+      notify((e as Error).message);
+    }
+  };
+  const editParagraph = async (pi: number, x: number, y: number) => {
+    const d = docRef.current;
+    if (!d) return;
+    const hit = await paragraphAt(d.pdf, pi, x, y);
+    if (hit) setParaEdit({ page: pi, ...hit });
+    else notify('Aucun paragraphe de texte à cet endroit (document scanné ? lancez l’OCR).');
+  };
+  // lecture éphémère : fermeture automatique à l'échéance
+  useEffect(() => {
+    const t = setInterval(() => {
+      for (const d of docsRef.current) if (d.ephemeral && Date.now() > d.ephemeral.until) {
+        closeDoc(d.id, true);
+        notify(`Lecture éphémère terminée : « ${d.name} » a été fermé.`);
+      }
+    }, 5000);
+    return () => clearInterval(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // fil d'historique : chaque état (contenu, annotations) est gardé
+  useEffect(() => {
+    if (!doc) return;
+    const t = setTimeout(() => recordHistory(doc.id, doc.bytes, doc.annotations), 600);
+    return () => clearTimeout(t);
+  }, [doc?.id, doc?.bytes, doc?.annotations]); // eslint-disable-line react-hooks/exhaustive-deps
   // continuité : l'autre appareil suit la page lue
   useEffect(() => {
     const d = docRef.current;
@@ -1345,6 +1437,12 @@ export default function App() {
         items.push(
           { header: 'Annotation' },
           ...(hit.text ? [{ label: 'Copier le texte', icon: 'copy' as IconName, action: () => navigator.clipboard?.writeText(hit.text!) }] : []),
+          ...(hit.kind === 'ink'
+            ? [
+                { label: "Convertir l'écriture en texte", icon: 'text' as IconName, action: () => convertInk(hit, 'text') },
+                { label: 'Formule manuscrite → LaTeX', icon: 'edit' as IconName, action: () => convertInk(hit, 'latex') },
+              ]
+            : []),
           ...(hit.audio ? [{ label: `Écouter l'enregistrement à ${fmtMs(hit.audio.t)}`, icon: 'speak' as IconName, action: () => playAt(hit.audio!.rec, hit.audio!.t).catch((err) => notify((err as Error).message)) }] : []),
           { label: 'Modifier (couleur, épaisseur, opacité…)', icon: 'palette' as IconName, action: () => setInspect({ id: hit.id, x: e.clientX, y: e.clientY }) },
           { label: "Supprimer l'annotation", icon: 'trash', danger: true, action: () => onDelete(hit.id) },
@@ -1355,6 +1453,7 @@ export default function App() {
         { header: 'Ajouter ici' },
         { label: 'Note', icon: 'note', action: () => window.dispatchEvent(new CustomEvent('nova:edit-at', { detail: { page: pi, x, y, kind: 'note' } })) },
         { label: 'Texte', icon: 'text', action: () => window.dispatchEvent(new CustomEvent('nova:edit-at', { detail: { page: pi, x, y, kind: 'text' } })) },
+        { label: 'Modifier ce paragraphe (le texte se réagence)', icon: 'edittext', action: () => editParagraph(pi, x, y) },
         { label: 'Coller (image ou texte)', icon: 'copy', shortcut: 'Ctrl+V', action: async () => pasteOnPage(await readClipboard()) },
         {
           label: 'Ma signature',
@@ -1612,7 +1711,7 @@ export default function App() {
 
   return (
     <div
-      className={`app ${focus ? 'focus' : ''} ${barsHidden ? 'bars-hidden' : ''} ${touchPrefs.bigButtons ? 'big-buttons' : ''} ${touchPrefs.toolSheet ? 'tool-sheet-mode' : ''}`}
+      className={`app ${zen ? 'zen' : ''} ${focus ? 'focus' : ''} ${barsHidden ? 'bars-hidden' : ''} ${touchPrefs.bigButtons ? 'big-buttons' : ''} ${touchPrefs.toolSheet ? 'tool-sheet-mode' : ''}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragOver(true);
@@ -2206,6 +2305,8 @@ export default function App() {
             {doc.annotations.length > 0 && <span className="sb-item muted">{doc.annotations.length} annotation(s)</span>}
             {doc.dirty && <span className="sb-item warn-dot">● Modifications non enregistrées</span>}
             {doc.review && <span className="sb-item ok-badge">● Relecture partagée</span>}
+            {doc.ephemeral && <span className="sb-item warn-dot">⏳ Lecture éphémère jusqu'à {new Date(doc.ephemeral.until).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · sans export</span>}
+            <button className="sb-item sb-btn" title="Historique du document : revenir à n'importe quel état" onClick={() => setHistoryOpen(true)}>🕘 Historique</button>
             <AudioChip fp={doc.fingerprint} docName={doc.name} notify={notify} />
             <span className="spacer" />
             <div className="seg sb-seg" role="group" aria-label="Disposition">
@@ -2297,11 +2398,11 @@ export default function App() {
       {scanning && (
         <ScanModal
           onClose={() => setScanning(false)}
-          onDone={async (bytes) => {
+          onDone={async (bytes, smart) => {
             const cb = scanning;
             setScanning(false);
             if (typeof cb === 'function') return cb(bytes); // scan inséré dans un document
-            await loadInto(bytes, `scan-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.pdf`);
+            await loadInto(bytes, smart ?? `scan-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.pdf`);
             notify('Scan créé. Lancez l’OCR (Outils) pour le rendre cherchable.');
           }}
         />
@@ -2374,6 +2475,21 @@ export default function App() {
         );
       })()}
       <DialogHost />
+      {zen && <ZenOverlay onExit={() => setZen(false)} />}
+      {historyOpen && doc && (
+        <HistoryPanel
+          docId={doc.id}
+          onClose={() => setHistoryOpen(false)}
+          onRestore={async (e) => {
+            setHistoryOpen(false);
+            labelNext('Retour à un état précédent');
+            if (e.bytes !== doc.bytes) await loadInto(e.bytes, doc.name, doc.id, undefined, undefined, { annotations: e.annotations });
+            else patchDoc(doc.id, (d) => ({ annotations: e.annotations, undo: [...d.undo.slice(-50), d.annotations], redo: [], dirty: true }));
+            notify('Document revenu à cet état (Historique pour revenir en avant).');
+          }}
+        />
+      )}
+      {paraEdit && doc && <ParagraphEditor {...paraEdit} pageWidth={doc.sizes[paraEdit.page]?.w ?? 595} onApply={onAdd} onClose={() => setParaEdit(null)} />}
       {definePop && <DefinePopover {...definePop} goTo={goTo} explain={() => askAi('explain', definePop.term)} onClose={() => setDefinePop(null)} />}
       {dragOver && <div className="drop-overlay">Déposez vos PDF ici</div>}
       {toast && <div className="toast" role="status">{toast}</div>}

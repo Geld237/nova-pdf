@@ -11,6 +11,8 @@ import type { DocCtx } from './ToolsPanel';
 import { extractInvoice, extractStatement, type InvoiceData, type StatementLine } from '../insights';
 import { toXlsx } from '../pdf/xlsx';
 import { extractAllText } from '../pdf/engine';
+import { findLeak, makeTracedCopy, type TracedCopy } from '../pdf/traced';
+import { zipSync } from 'fflate';
 import { addFingerprintQr, analyzePdf, verifyFingerprint, type ForensicReport, type Stamp } from '../pdf/forensics';
 
 export const INVOICE_HEAD = ['Fichier', 'Type', 'Fournisseur', 'N°', 'Date', 'Échéance', 'HT', 'TVA', 'TTC', 'Devise', 'IBAN', 'SIRET', 'TVA intracom.'];
@@ -157,6 +159,10 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
   // authenticité
   const [report, setReport] = useState<ForensicReport | null>(null);
   const [fp, setFp] = useState<{ stamp: Stamp | null; ok: boolean | null; page?: number } | null>(null);
+
+  // copies tracées
+  const [recipients, setRecipients] = useState('');
+  const [leak, setLeak] = useState<{ copy?: TracedCopy; code?: string; method?: string } | null>(null);
 
   // factures
   const [inv, setInv] = useState<InvoiceData | null>(null);
@@ -321,6 +327,31 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
             {!fp.stamp ? 'Aucune empreinte Nova trouvée dans ce document.'
               : fp.ok ? `✓ Texte identique à l'original du ${fp.stamp.date} (${fp.stamp.pages} pages).`
               : `✕ Le texte a changé depuis l'empreinte du ${fp.stamp.date} : ce n'est pas la version d'origine.`}
+          </p>
+        )}
+      </Section>
+
+      <Section id="traced" title="Copies tracées par destinataire">
+        <p className="muted">Chaque personne reçoit une copie marquée de façon invisible. Si une copie circule, Nova retrouve à qui elle avait été donnée (le registre reste sur cet appareil).</p>
+        <textarea aria-label="Destinataires" rows={4} placeholder={'Un destinataire par ligne\nMarie Dupont\nService juridique'} value={recipients} onChange={(e) => setRecipients(e.target.value)} />
+        <button className="primary" disabled={!recipients.trim()} onClick={run('Copies tracées', async () => {
+          const names = recipients.split('\n').map((x) => x.trim()).filter(Boolean);
+          const src = await ctx.getBytes();
+          const files: Record<string, Uint8Array> = {};
+          for (const n of names) {
+            const { bytes } = await makeTracedCopy(src, n, ctx.name);
+            files[`${base}-${n.replace(/[^\p{L}\p{N}]+/gu, '-')}.pdf`] = bytes;
+          }
+          if (names.length === 1) download(Object.values(files)[0], Object.keys(files)[0]);
+          else download(new Blob([zipSync(files, { level: 0 }) as BlobPart], { type: 'application/zip' }), `${base}-copies-tracees.zip`, 'application/zip');
+          ctx.notify(`${names.length} copie(s) tracée(s) créée(s).`);
+        })}>Créer les copies</button>
+        <button onClick={run('Recherche de la source', async () => setLeak(await findLeak(await ctx.getBytesRaw(), ctx.pdf)))}>Qui a fait fuiter ce document ?</button>
+        {leak && (
+          <p className={leak.copy ? 'ok' : leak.code ? 'error' : 'muted'}>
+            {leak.copy ? `Copie remise à « ${leak.copy.recipient} » le ${new Date(leak.copy.date).toLocaleDateString('fr-FR')} (repérée par ${leak.method}).`
+              : leak.code ? `Copie tracée ${leak.code}, mais absente du registre de cet appareil.`
+              : 'Aucune marque de copie tracée trouvée.'}
           </p>
         )}
       </Section>

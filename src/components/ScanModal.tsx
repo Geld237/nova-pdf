@@ -5,7 +5,28 @@ import { imagesToPdf } from '../pdf/tools';
 import { isCapacitor } from '../platform';
 
 /** Scanner : photo → détection des bords → coins ajustables → redressement → filtre → PDF. */
-export function ScanModal({ onDone, onClose }: { onDone: (pdf: Uint8Array) => void; onClose: () => void }) {
+/** Nom de fichier tiré du contenu (facture, ticket, relevé, sinon première ligne). */
+async function smartName(dataUrl: string): Promise<string | undefined> {
+  const { createWorker } = await import('tesseract.js');
+  const w = await createWorker('fra+eng', 1);
+  try {
+    const { data } = await w.recognize(dataUrl);
+    const { extractInvoice } = await import('../insights');
+    const inv = extractInvoice(data.text);
+    const d = inv.date ? inv.date.split('/').reverse().join('-') : new Date().toISOString().slice(0, 10);
+    const clean = (t: string) => t.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (inv.type !== 'inconnu' && inv.fournisseur) return `${inv.type === 'relevé' ? 'Relevé' : inv.type === 'ticket' ? 'Ticket' : 'Facture'} ${clean(inv.fournisseur)} ${d}${inv.ttc != null ? ` ${inv.ttc.toFixed(2)}` : ''}.pdf`;
+    const first = data.text.split('\n').map((l) => l.trim()).find((l) => l.length > 4 && /[A-Za-zÀ-ÿ]{3}/.test(l));
+    return first ? `${clean(first)} ${d}.pdf` : undefined;
+  } finally {
+    await w.terminate();
+  }
+}
+
+export function ScanModal({ onDone, onClose }: { onDone: (pdf: Uint8Array, name?: string) => void; onClose: () => void }) {
+  const [auto, setAuto] = useState(false);
+  const [autoName, setAutoName] = useState(true);
+  const [flash, setFlash] = useState(false);
   const [pages, setPages] = useState<string[]>([]); // data URL JPEG
   const [src, setSrc] = useState<HTMLCanvasElement | null>(null);
   const [quad, setQuad] = useState<Quad | null>(null);
@@ -97,6 +118,47 @@ export function ScanModal({ onDone, onClose }: { onDone: (pdf: Uint8Array) => vo
     load(c);
   };
 
+  // capture automatique : dès que l'image est stable et qu'une nouvelle page est présentée
+  useEffect(() => {
+    if (!camera || !auto) return;
+    const small = document.createElement('canvas');
+    small.width = 96;
+    small.height = 72;
+    const g = small.getContext('2d', { willReadFrequently: true })!;
+    let prev: Uint8ClampedArray | null = null;
+    let lastShot: Uint8ClampedArray | null = null;
+    let stable = 0;
+    const diff = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+      let d = 0;
+      for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]);
+      return d / (a.length / 4);
+    };
+    const t = setInterval(() => {
+      const v = video.current;
+      if (!v?.videoWidth) return;
+      g.drawImage(v, 0, 0, 96, 72);
+      const cur = g.getImageData(0, 0, 96, 72).data;
+      if (prev && diff(cur, prev) < 4) stable++;
+      else stable = 0;
+      prev = new Uint8ClampedArray(cur);
+      // stable ~1,2 s et différent de la dernière page prise
+      if (stable >= 3 && (!lastShot || diff(cur, lastShot) > 12)) {
+        lastShot = new Uint8ClampedArray(cur);
+        stable = 0;
+        const c = document.createElement('canvas');
+        c.width = v.videoWidth;
+        c.height = v.videoHeight;
+        c.getContext('2d')!.drawImage(v, 0, 0);
+        const page = applyFilter(warp(c, detectQuad(c)), filter).toDataURL('image/jpeg', 0.85);
+        setPages((ps) => [...ps, page]);
+        setFlash(true);
+        navigator.vibrate?.(30);
+        setTimeout(() => setFlash(false), 250);
+      }
+    }, 400);
+    return () => clearInterval(t);
+  }, [camera, auto, filter]);
+
   const process = async (): Promise<string> => {
     const out = applyFilter(warp(src!, quad!), filter);
     return out.toDataURL('image/jpeg', filter === 'bw' ? 0.8 : 0.85);
@@ -122,7 +184,9 @@ export function ScanModal({ onDone, onClose }: { onDone: (pdf: Uint8Array) => vo
     const files = await Promise.all(
       pages.map(async (d, i) => new File([await (await fetch(d)).blob()], `scan-${i + 1}.jpg`, { type: 'image/jpeg' })),
     );
-    onDone(await imagesToPdf(files));
+    let name: string | undefined;
+    if (autoName && pages[0]) name = await smartName(pages[0]).catch(() => undefined);
+    onDone(await imagesToPdf(files), name);
     setBusy(false);
   };
 
@@ -136,8 +200,13 @@ export function ScanModal({ onDone, onClose }: { onDone: (pdf: Uint8Array) => vo
 
         {camera && (
           <div className="scan-camera">
-            <video ref={video} playsInline muted />
-            <button className="primary big" onClick={snap}>◉ Capturer</button>
+            <video ref={video} playsInline muted className={flash ? 'flash' : ''} />
+            <label className="check"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Capture automatique : tournez les pages, chaque nouvelle page stable est prise ({pages.length})</label>
+            {auto ? (
+              <button className="primary big" onClick={() => { stream.current?.getTracks().forEach((t) => t.stop()); setCamera(false); }}>Terminer ({pages.length} page{pages.length > 1 ? 's' : ''})</button>
+            ) : (
+              <button className="primary big" onClick={snap}>◉ Capturer</button>
+            )}
           </div>
         )}
 
@@ -240,6 +309,7 @@ export function ScanModal({ onDone, onClose }: { onDone: (pdf: Uint8Array) => vo
             <div className="row">
               {!src && !camera && <button onClick={startCamera}>+ Page suivante (photo)</button>}
               {!src && !camera && <button onClick={() => (isCapacitor ? nativePhoto(true).catch((e) => !/cancel/i.test(e.message) && setErr(e.message)) : pick(false))}>+ Depuis la galerie</button>}
+              <label className="check"><input type="checkbox" checked={autoName} onChange={(e) => setAutoName(e.target.checked)} /> Nommer automatiquement (facture, ticket, relevé…)</label>
               <button className="primary" disabled={busy} onClick={finish}>
                 Créer le PDF ({pages.length} page{pages.length > 1 ? 's' : ''})
               </button>

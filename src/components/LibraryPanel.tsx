@@ -1,3 +1,4 @@
+import { KnowledgeMap } from './KnowledgeMap';
 import { useEffect, useMemo, useState } from 'react';
 import { ui } from '../dialogs';
 import { semanticSearch } from '../semantic';
@@ -18,6 +19,8 @@ export function LibraryPanel({ onOpen, onImport, activeId, onItemMenu, ollamaUrl
   const [tag, setTag] = useState<string | null>(null);
   const [favOnly, setFavOnly] = useState(false);
   const [q, setQ] = useState('');
+  const [mapOpen, setMapOpen] = useState(false);
+  const [pendingSearch, setPendingSearch] = useState<string | null>(null);
   const [hits, setHits] = useState<(LibHit & { score?: number })[] | null>(null);
   const [mode, setMode] = useState<'words' | 'meaning'>('words');
   const [engine, setEngine] = useState('');
@@ -49,6 +52,12 @@ export function LibraryPanel({ onOpen, onImport, activeId, onItemMenu, ollamaUrl
       (!favOnly || i.favorite),
   );
 
+  useEffect(() => {
+    if (pendingSearch && q === pendingSearch) {
+      setPendingSearch(null);
+      runSearch();
+    }
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const runSearch = async () => {
     if (q.trim().length < 2) return setHits(null);
     if (mode === 'words') {
@@ -70,8 +79,16 @@ export function LibraryPanel({ onOpen, onImport, activeId, onItemMenu, ollamaUrl
     <div className="panel library-panel">
       <header className="panel-head">
         <h2>Bibliothèque</h2>
+        <button onClick={() => setMapOpen(true)} title="Notions communes à vos documents">Carte</button>
         <button onClick={onImport}>+ Importer</button>
       </header>
+      {mapOpen && (
+        <KnowledgeMap
+          onClose={() => setMapOpen(false)}
+          onOpen={(id) => { setMapOpen(false); onOpen(id); }}
+          onSearch={(t) => { setMapOpen(false); setMode('words'); setQ(t); setPendingSearch(t); }}
+        />
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();

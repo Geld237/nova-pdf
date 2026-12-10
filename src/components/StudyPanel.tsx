@@ -6,6 +6,8 @@ import {
 } from '../study';
 import type { Annotation, PageText } from '../types';
 import { OralExam, RevisionPlan } from './StudyPlus';
+import { buildStudyPdf } from '../pdf/interactive';
+import { download } from '../pdf/tools';
 
 interface Props {
   fingerprint: string;
@@ -134,6 +136,13 @@ export function StudyPanel(p: Props) {
       <div className="row">
         <button disabled={!!busy || !p.texts} onClick={generateQuiz}>QCM généré par l'IA</button>
         <button disabled={!!busy || !p.texts} onClick={() => setMode('oral')}>🎙 Examen oral</button>
+        <button
+          disabled={!deck.cards.length && !quiz.length}
+          title="Fiches et QCM dans un PDF lisible partout : réponses dans des notes repliées, cases à cocher"
+          onClick={async () => download(await buildStudyPdf(`Révision — ${p.docName.replace(/\.pdf$/i, '')}`, deck.cards, quiz), `${p.docName.replace(/\.pdf$/i, '')}-revision-interactive.pdf`)}
+        >
+          Exporter en PDF interactif
+        </button>
         <button
           disabled={deck.cards.length < 4}
           onClick={() => {
