@@ -11,6 +11,7 @@ import type { DocCtx } from './ToolsPanel';
 import { extractInvoice, extractStatement, type InvoiceData, type StatementLine } from '../insights';
 import { toXlsx } from '../pdf/xlsx';
 import { extractAllText } from '../pdf/engine';
+import { addFingerprintQr, analyzePdf, verifyFingerprint, type ForensicReport, type Stamp } from '../pdf/forensics';
 
 export const INVOICE_HEAD = ['Fichier', 'Type', 'Fournisseur', 'N°', 'Date', 'Échéance', 'HT', 'TVA', 'TTC', 'Devise', 'IBAN', 'SIRET', 'TVA intracom.'];
 export const invoiceRow = (file: string, i: InvoiceData) => [file, i.type, i.fournisseur, i.numero, i.date, i.echeance, i.ht?.toFixed(2) ?? '', i.tva?.toFixed(2) ?? '', i.ttc?.toFixed(2) ?? '', i.devise, i.iban, i.siret, i.tvaIntra];
@@ -153,6 +154,10 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
     }
   };
 
+  // authenticité
+  const [report, setReport] = useState<ForensicReport | null>(null);
+  const [fp, setFp] = useState<{ stamp: Stamp | null; ok: boolean | null; page?: number } | null>(null);
+
   // factures
   const [inv, setInv] = useState<InvoiceData | null>(null);
   const [ops, setOps] = useState<StatementLine[]>([]);
@@ -274,9 +279,49 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
               ctx.notify('PDF signé téléchargé. Ne le modifiez plus : toute modification invaliderait la signature.');
             })}>Signer et télécharger</button>
             <p className="muted">
-              Signez en dernier, une fois le document terminé. Une nouvelle signature dans Nova réécrit le fichier : les signatures déjà présentes ne restent pas valides.
+              Signez une fois le document terminé. Plusieurs personnes peuvent signer à la suite : chaque signature est ajoutée sans toucher aux précédentes, qui restent valides. Ensuite, ne modifiez plus le fichier signé.
             </p>
           </>
+        )}
+      </Section>
+
+      <Section id="authenticity" title="Authenticité et falsification">
+        <p className="muted">Vérifie les signatures numériques, repère les retouches (versions ajoutées, chiffres dans une police isolée, métadonnées) et gère l'empreinte QR d'authenticité.</p>
+        <button className="primary" onClick={run('Analyse du document', async () => {
+          setReport(await analyzePdf(await ctx.getBytesRaw(), ctx.pdf));
+        })}>Analyser ce document</button>
+        {report && (
+          <div className={`forensic v-${report.verdict}`}>
+            <strong>{report.verdict === 'ok' ? '✓ Aucun signe de falsification' : report.verdict === 'attention' ? '⚠︎ Points à vérifier' : '✕ Document modifié après signature'}</strong>
+            <ul>{report.findings.map((f, i) => <li key={i}>{f}</li>)}</ul>
+            {report.signatures.map((sg, i) => (
+              <div key={i} className="sig-row">
+                {sg.intact ? '✓' : '✕'} <b>{sg.signer}</b> — {sg.intact ? 'signature valide' : sg.error}
+                <small className="muted"> · émis par {sg.selfSigned ? 'lui-même (auto-signé)' : sg.issuer}{sg.signedAt ? ` · signé le ${sg.signedAt.toLocaleString('fr-FR')}` : ''}{sg.coversAll ? ' · couvre tout le fichier' : ' · des modifications ont suivi'}</small>
+              </div>
+            ))}
+            {report.isolatedFonts.length > 0 && (
+              <details>
+                <summary>Chiffres dans une police isolée ({report.isolatedFonts.length})</summary>
+                <ul>{report.isolatedFonts.map((f, i) => <li key={i}><button className="link" onClick={() => ctx.goTo?.(f.page)}>p. {f.page + 1}</button> « {f.text} » ({f.font})</li>)}</ul>
+              </details>
+            )}
+            <small className="muted">{report.revisions} version(s) dans le fichier{report.producer ? ` · produit par ${report.producer}` : ''}. La confiance dans l'émetteur d'un certificat (liste européenne eIDAS) se vérifie dans Adobe Acrobat ou sur le service de validation de l'Union européenne.</small>
+          </div>
+        )}
+        <div className="row">
+          <button onClick={run('Empreinte QR', async () => {
+            await ctx.replace(await addFingerprintQr(await ctx.getBytes(), baseName(ctx.name)), 'Empreinte QR ajoutée');
+            ctx.notify('Empreinte QR ajoutée en bas de la dernière page. Toute modification du texte sera détectée.');
+          })}>Ajouter une empreinte QR</button>
+          <button onClick={run('Vérification de l’empreinte', async () => setFp(await verifyFingerprint(ctx.pdf)))}>Vérifier l'empreinte</button>
+        </div>
+        {fp && (
+          <p className={fp.ok ? 'ok' : 'error'}>
+            {!fp.stamp ? 'Aucune empreinte Nova trouvée dans ce document.'
+              : fp.ok ? `✓ Texte identique à l'original du ${fp.stamp.date} (${fp.stamp.pages} pages).`
+              : `✕ Le texte a changé depuis l'empreinte du ${fp.stamp.date} : ce n'est pas la version d'origine.`}
+          </p>
         )}
       </Section>
 

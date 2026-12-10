@@ -8,12 +8,40 @@ import { toCsv, toXlsx } from '../pdf/xlsx';
 import { baseName, download } from '../pdf/tools';
 import { clickInput } from '../platform';
 import { loadProfile, matchField } from '../profile';
+import { fillWithAi, generateFormPdf, matchSpoken, parseFormSpec, specWithAi } from '../formsAi';
+import { listen, speechSupported } from '../voice';
 
 export function FormPanel({ ctx }: { ctx: DocCtx }) {
   const [fields, setFields] = useState<FieldInfo[] | null>(null);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [flatten, setFlatten] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [said, setSaid] = useState('');
+  const [listening, setListening] = useState<(() => void) | null>(null);
+  const [specOpen, setSpecOpen] = useState(false);
+  const [spec, setSpec] = useState('');
+  const fillFromSpeech = async () => {
+    if (!fields || !said.trim()) return;
+    let got = matchSpoken(fields, said);
+    if (Object.keys(got).length < 1) {
+      try {
+        got = await fillWithAi(fields, said, ctx.ai);
+      } catch (e) {
+        ctx.notify(`IA indisponible : ${(e as Error).message}`);
+      }
+    }
+    setValues((v) => ({ ...v, ...got }));
+    ctx.notify(Object.keys(got).length ? `${Object.keys(got).length} champ(s) rempli(s) : vérifiez puis appliquez.` : 'Aucun champ reconnu dans la phrase.');
+  };
+  const createFromSentence = async () => {
+    let sp = parseFormSpec(spec);
+    if (sp.fields.length < 1) sp = await specWithAi(spec, ctx.ai);
+    if (!sp.fields.length) return ctx.notify('Décrivez les champs, par exemple : « fiche d’inscription avec nom, e-mail et choix d’atelier (A, B, C) ».');
+    ctx.openNew(await generateFormPdf(sp), `${sp.title}.pdf`);
+    ctx.notify(`Formulaire « ${sp.title} » créé : ${sp.fields.length} champ(s).`);
+    setSpecOpen(false);
+  };
 
   useEffect(() => {
     ctx
@@ -113,6 +141,33 @@ export function FormPanel({ ctx }: { ctx: DocCtx }) {
             <button onClick={() => exportValues('xlsx')}>Exporter les réponses (Excel)</button>
             <button onClick={() => exportValues('csv')}>CSV</button>
             <button onClick={() => importCsv()} title="Remplir le formulaire à partir d'un fichier CSV (nom du champ ; valeur)">Importer…</button>
+          </div>
+        )}
+        <div className="row">
+          {fields.length > 0 && <button onClick={() => setVoiceOpen(!voiceOpen)}>🎙 Remplir à la voix</button>}
+          <button onClick={() => setSpecOpen(!specOpen)}>✦ Créer un formulaire en une phrase</button>
+        </div>
+        {voiceOpen && fields.length > 0 && (
+          <div className="rules-box">
+            <small className="muted">Dites par exemple : « mon nom est Dupont, prénom Marie, téléphone 06 12 34 56 78 ».</small>
+            <textarea aria-label="Phrase dictée" rows={3} value={said} onChange={(e) => setSaid(e.target.value)} />
+            <div className="row">
+              {speechSupported() && (listening
+                ? <button onClick={() => { listening(); setListening(null); }}>⏹ Arrêter</button>
+                : <button onClick={() => {
+                    let acc = '';
+                    const stop = listen({ continuous: true, onText: (t, fin) => { if (fin) acc = `${acc} ${t}`.trim(); setSaid(fin ? acc : `${acc} ${t}`.trim()); }, onEnd: () => setListening(null), onError: () => setListening(null) });
+                    setListening(() => stop);
+                  }}>🎙 Parler</button>)}
+              <button className="primary" disabled={!said.trim()} onClick={fillFromSpeech}>Remplir les champs</button>
+            </div>
+          </div>
+        )}
+        {specOpen && (
+          <div className="rules-box">
+            <small className="muted">Exemple : « fiche d'inscription avec nom, prénom, date de naissance, e-mail, choix d'atelier (Peinture, Musique, Théâtre) et j'accepte le règlement ».</small>
+            <textarea aria-label="Description du formulaire" rows={3} value={spec} onChange={(e) => setSpec(e.target.value)} />
+            <button className="primary" disabled={!spec.trim()} onClick={() => createFromSentence().catch((e) => ctx.notify((e as Error).message))}>Créer le formulaire PDF</button>
           </div>
         )}
         <small className="muted">Pour extraire les réponses de nombreux formulaires d'un coup : Outils → Traitement par lots.</small>

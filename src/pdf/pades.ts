@@ -1,9 +1,10 @@
 import forge from 'node-forge';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString, StandardFonts, rgb } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString, StandardFonts, type PDFObject, type PDFRef } from 'pdf-lib';
 
 /* Signature numérique à certificat (PAdES B-B : SubFilter ETSI.CAdES.detached, CMS SHA-256 avec
    l'attribut signing-certificate-v2). Le certificat vient d'un fichier .p12/.pfx (ou d'un certificat
-   personnel créé ici). Toute modification ultérieure du PDF invalide la signature : c'est voulu. */
+   personnel créé ici). Toute modification ultérieure du PDF invalide la signature : c'est voulu. Une nouvelle signature
+   est ajoutée par enregistrement incrémental, ce qui garde les précédentes valides. */
 
 const SIG_BYTES = 12000; // place réservée pour la signature CMS (octets)
 
@@ -97,20 +98,125 @@ export interface SignOpts {
 }
 
 /** Signe le PDF (PAdES B-B). Le PDF renvoyé ne doit plus être modifié, sous peine d'invalider la signature. */
+/** Le PDF porte-t-il déjà une signature numérique ? */
+export const isSigned = (bytes: Uint8Array) => /\/ByteRange\s*\[\s*\d/.test(new TextDecoder('latin1').decode(bytes));
+
+/* Enregistrement incrémental : les octets d'origine restent identiques et les objets nouveaux ou
+   modifiés sont ajoutés à la fin, avec une nouvelle table de références (/Prev). Les signatures
+   déjà présentes restent donc valides. */
+function snapshot(pdf: PDFDocument) {
+  const m = new Map<string, string>();
+  for (const [ref, obj] of pdf.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFDict || obj instanceof PDFArray) m.set(ref.toString(), obj.toString());
+  }
+  return m;
+}
+
+function saveIncremental(orig: Uint8Array, pdf: PDFDocument, before: Map<string, string>, maxOrig: number): Uint8Array {
+  const tail = new TextDecoder('latin1').decode(orig.subarray(Math.max(0, orig.length - 2048)));
+  const sx = [...tail.matchAll(/startxref\s+(\d+)/g)].pop();
+  if (!sx) throw new Error('Structure PDF illisible (startxref).');
+  const prev = +sx[1];
+  const head = new TextDecoder('latin1').decode(orig.subarray(prev, prev + 20));
+  const classic = head.trimStart().startsWith('xref');
+  const ctx = pdf.context;
+  const changed: [PDFRef, PDFObject][] = [];
+  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
+    const k = ref.toString();
+    if (ref.objectNumber > maxOrig || (before.has(k) && before.get(k) !== obj.toString())) changed.push([ref, obj]);
+  }
+  changed.sort((a, b) => a[0].objectNumber - b[0].objectNumber);
+  const enc = new TextEncoder();
+  const parts: Uint8Array[] = [orig];
+  let pos = orig.length;
+  const push = (u: Uint8Array) => {
+    parts.push(u);
+    pos += u.length;
+  };
+  if (orig[orig.length - 1] !== 0x0a) push(enc.encode('\n'));
+  const offsets = new Map<number, number>();
+  for (const [ref, obj] of changed) {
+    offsets.set(ref.objectNumber, pos);
+    push(enc.encode(`${ref.objectNumber} ${ref.generationNumber} obj\n`));
+    const buf = new Uint8Array(obj.sizeInBytes());
+    obj.copyBytesInto(buf, 0);
+    push(buf);
+    push(enc.encode('\nendobj\n'));
+  }
+  const size = Math.max(ctx.largestObjectNumber, maxOrig) + 1;
+  const t = ctx.trailerInfo;
+  const ids = t.ID ? ` /ID ${t.ID.toString()}` : '';
+  const info = t.Info ? ` /Info ${t.Info.toString()}` : '';
+  const root = t.Root!.toString();
+  // sous-sections contiguës
+  const nums = [...offsets.keys()].sort((a, b) => a - b);
+  const groups: number[][] = [];
+  for (const n of nums) {
+    const g = groups[groups.length - 1];
+    if (g && n === g[g.length - 1] + 1) g.push(n);
+    else groups.push([n]);
+  }
+  const xrefPos = pos;
+  if (classic) {
+    let x = 'xref\n';
+    for (const g of groups) {
+      x += `${g[0]} ${g.length}\n`;
+      for (const n of g) x += `${String(offsets.get(n)).padStart(10, '0')} 00000 n\r\n`;
+    }
+    x += `trailer\n<< /Size ${size} /Root ${root}${info}${ids} /Prev ${prev} >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+    push(enc.encode(x));
+  } else {
+    // table de références en flux (le document d'origine en utilise une)
+    const rows: number[] = [];
+    const index: number[] = [];
+    for (const g of groups) {
+      index.push(g[0], g.length);
+      for (const n of g) {
+        const o = offsets.get(n)!;
+        rows.push(1, (o >>> 24) & 255, (o >>> 16) & 255, (o >>> 8) & 255, o & 255, 0, 0);
+      }
+    }
+    index.push(size, 1);
+    rows.push(1, (xrefPos >>> 24) & 255, (xrefPos >>> 16) & 255, (xrefPos >>> 8) & 255, xrefPos & 255, 0, 0);
+    const data = new Uint8Array(rows);
+    push(enc.encode(`${size} 0 obj\n<< /Type /XRef /Size ${size + 1} /W [1 4 2] /Index [${index.join(' ')}] /Root ${root}${info}${ids} /Prev ${prev} /Length ${data.length} >>\nstream\n`));
+    push(data);
+    push(enc.encode(`\nendstream\nendobj\nstartxref\n${xrefPos}\n%%EOF\n`));
+  }
+  const out = new Uint8Array(pos);
+  let o = 0;
+  for (const u of parts) {
+    out.set(u, o);
+    o += u.length;
+  }
+  return out;
+}
+
 export async function signPdf(bytes: Uint8Array, p12: Uint8Array, password: string, o: SignOpts = {}): Promise<Uint8Array> {
   const { key, cert, chain } = loadP12(p12, password);
   const now = new Date();
   if (cert.validity.notAfter < now) throw new Error('Ce certificat a expiré.');
   const signer = (cert.subject.getField('CN')?.value as string) ?? 'Signataire';
+  const incremental = isSigned(bytes);
 
-  const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   const ctx = pdf.context;
+  if (incremental) {
+    // numéros déjà utilisés (y compris les tables de références en flux, que pdf-lib ignore)
+    const txt = new TextDecoder('latin1').decode(bytes);
+    const sizes = [...txt.matchAll(/\/Size\s+(\d+)/g)].map((m) => +m[1]);
+    const objs = [...txt.matchAll(/(?:^|[\r\n\s])(\d+)\s+\d+\s+obj\b/g)].map((m) => +m[1]);
+    ctx.largestObjectNumber = Math.max(ctx.largestObjectNumber, ...sizes.map((n) => n - 1), ...objs);
+  }
+  const maxOrig = ctx.largestObjectNumber;
+  const before = incremental ? snapshot(pdf) : new Map<string, string>();
   const pages = pdf.getPages();
   const pageIdx = o.visible ? Math.min(o.visible.page, pages.length - 1) : 0;
   const page = pages[pageIdx];
   let rect = [0, 0, 0, 0];
+  let ap: PDFRef | undefined;
   if (o.visible) {
-    // apparence : cadre + texte, dessinés dans la page (avant la signature)
+    // apparence du cachet : flux propre au champ (la page n'est pas modifiée → signatures précédentes intactes)
     const { height } = page.getSize();
     const r = o.visible.rect;
     const x = r.x;
@@ -118,16 +224,23 @@ export async function signPdf(bytes: Uint8Array, p12: Uint8Array, password: stri
     rect = [x, y, x + r.w, y + r.h];
     const font = await pdf.embedFont(StandardFonts.Helvetica);
     const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-    page.drawRectangle({ x, y, width: r.w, height: r.h, borderColor: rgb(0.24, 0.32, 0.84), borderWidth: 1, color: rgb(0.96, 0.97, 1), opacity: 1 });
     const fs = Math.max(6, Math.min(10, r.h / 5.2));
-    const clean = (s: string) => [...s].filter((ch) => { try { font.encodeText(ch); return true; } catch { return false; } }).join('');
+    const clean = (f: typeof font, s: string) => [...s].filter((ch) => { try { f.encodeText(ch); return true; } catch { return false; } }).join('');
     const lines = [
-      [clean(`Signé numériquement par ${signer}`), bold],
-      [clean(`Date : ${now.toLocaleString('fr-FR')}`), font],
-      ...(o.reason ? [[clean(`Motif : ${o.reason}`), font]] : []),
-      ...(o.location ? [[clean(`Lieu : ${o.location}`), font]] : []),
-    ] as [string, typeof font][];
-    lines.forEach(([t, f], i) => page.drawText(t, { x: x + 6, y: y + r.h - 6 - fs * (i + 1) * 1.25, size: fs, font: f, color: rgb(0.1, 0.12, 0.3), maxWidth: r.w - 12 }));
+      [`Signé numériquement par ${signer}`, bold, 'F2'],
+      [`Date : ${now.toLocaleString('fr-FR')}`, font, 'F1'],
+      ...(o.reason ? [[`Motif : ${o.reason}`, font, 'F1']] : []),
+      ...(o.location ? [[`Lieu : ${o.location}`, font, 'F1']] : []),
+    ] as [string, typeof font, string][];
+    let cs = `q 0.96 0.97 1 rg 0.24 0.32 0.84 RG 1 w 0.5 0.5 ${r.w - 1} ${r.h - 1} re B Q\n`;
+    lines.forEach(([t, f, name], i) => {
+      let txt = clean(f, t);
+      while (txt.length > 4 && f.widthOfTextAtSize(txt, fs) > r.w - 12) txt = txt.slice(0, -2);
+      cs += `BT /${name} ${fs.toFixed(2)} Tf 0.1 0.12 0.3 rg 6 ${(r.h - 6 - fs * (i + 1) * 1.25).toFixed(2)} Td ${f.encodeText(txt).toString()} Tj ET\n`;
+    });
+    await pdf.flush(); // écrit les polices
+    const stream = ctx.stream(cs, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, r.w, r.h], Resources: { Font: { F1: font.ref, F2: bold.ref } } });
+    ap = ctx.register(stream);
   }
 
   // dictionnaire de signature avec emplacements réservés
@@ -149,9 +262,16 @@ export async function signPdf(bytes: Uint8Array, p12: Uint8Array, password: stri
     ...(o.contact ? { ContactInfo: PDFString.of(o.contact) } : {}),
   });
   const sigRef = ctx.register(sigDict);
-  const form = pdf.getForm();
+  // nom de champ libre
+  const acroExisting = pdf.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict);
+  const names = new Set<string>();
+  const fl = acroExisting?.lookupMaybe(PDFName.of('Fields'), PDFArray);
+  for (let i = 0; i < (fl?.size() ?? 0); i++) {
+    const t = fl!.lookupMaybe(i, PDFDict)?.lookup(PDFName.of('T'));
+    if (t) names.add((t as PDFString).decodeText?.() ?? t.toString());
+  }
   let n = 1;
-  while (form.getFieldMaybe(`Signature${n}`)) n++;
+  while (names.has(`Signature${n}`)) n++;
   const widget = ctx.obj({
     Type: 'Annot',
     Subtype: 'Widget',
@@ -161,12 +281,13 @@ export async function signPdf(bytes: Uint8Array, p12: Uint8Array, password: stri
     T: PDFString.of(`Signature${n}`),
     F: 132, // imprimable + verrouillé
     P: page.ref,
+    ...(ap ? { AP: { N: ap } } : {}),
   });
   const widgetRef = ctx.register(widget);
   const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
   if (annots) annots.push(widgetRef);
   else page.node.set(PDFName.of('Annots'), ctx.obj([widgetRef]));
-  const acro = pdf.catalog.lookupMaybe(PDFName.of('AcroForm'), PDFDict) ?? (() => {
+  const acro = acroExisting ?? (() => {
     const d = ctx.obj({ Fields: [] });
     pdf.catalog.set(PDFName.of('AcroForm'), d);
     return d;
@@ -179,28 +300,31 @@ export async function signPdf(bytes: Uint8Array, p12: Uint8Array, password: stri
   fields.push(widgetRef);
   acro.set(PDFName.of('SigFlags'), PDFNumber.of(3));
 
-  const raw = await pdf.save({ useObjectStreams: false });
-  // repérage des emplacements réservés
+  // second identifiant de fichier renouvelé à chaque enregistrement (le premier reste celui d'origine)
+  const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const oldId = ctx.trailerInfo.ID as PDFArray | undefined;
+  const id0 = oldId?.get?.(0) ?? PDFHexString.of(rnd());
+  ctx.trailerInfo.ID = ctx.obj([id0, PDFHexString.of(rnd())]);
+  const raw = incremental ? saveIncremental(bytes, pdf, before, maxOrig) : await pdf.save({ useObjectStreams: false });
+  // repérage des emplacements réservés (dans la partie ajoutée pour un enregistrement incrémental)
+  const from = incremental ? bytes.length : 0;
   const txt = new TextDecoder('latin1').decode(raw);
-  const brPh = '/ByteRange [ 0 /********** /********** /********** ]';
-  let brPos = txt.lastIndexOf(brPh);
-  let brLen = brPh.length;
-  if (brPos < 0) {
-    const m = /\/ByteRange\s*\[\s*0\s+\/\*{10}\s+\/\*{10}\s+\/\*{10}\s*\]/.exec(txt);
-    if (!m) throw new Error('Emplacement de signature introuvable.');
-    brPos = m.index;
-    brLen = m[0].length;
-  }
+  const m = /\/ByteRange\s*\[\s*0\s+\/\*{10}\s+\/\*{10}\s+\/\*{10}\s*\]/g;
+  m.lastIndex = from;
+  const found = m.exec(txt);
+  if (!found) throw new Error('Emplacement de signature introuvable.');
+  const brPos = found.index;
+  const brLen = found[0].length;
   const contentsTag = `<${'0'.repeat(SIG_BYTES * 2)}>`;
-  const start = txt.indexOf(contentsTag, brPos - 200000 > 0 ? brPos - 200000 : 0);
+  let start = txt.indexOf(contentsTag, Math.max(from, brPos - 200000));
+  if (start < 0) start = txt.indexOf(contentsTag, from);
   if (start < 0) throw new Error('Emplacement de signature introuvable.');
   const end = start + contentsTag.length;
   const ranges = [0, start, end, raw.length - end];
   const brText = `/ByteRange [${ranges.join(' ')}]`;
   if (brText.length > brLen) throw new Error('Document trop volumineux pour la signature.');
   const out = raw.slice();
-  const brBytes = new TextEncoder().encode(brText.padEnd(brLen, ' '));
-  out.set(brBytes, brPos);
+  out.set(new TextEncoder().encode(brText.padEnd(brLen, ' ')), brPos);
 
   // signature CMS détachée sur les deux plages
   const signed = new Uint8Array(start + (out.length - end));

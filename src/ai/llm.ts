@@ -6,7 +6,11 @@
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  /** images en base64 (sans préfixe data:) pour un modèle de vision */
+  images?: string[];
 }
+
+const VISION_RE = /llava|vision|-vl|vl:|moondream|gemma3|minicpm-v|bakllava|qwen2\.5vl|qwen2-vl|granite3\.2-vision|llama4/i;
 
 export type ProviderId = 'auto' | 'webllm' | 'cpu' | 'ollama';
 
@@ -376,6 +380,12 @@ async function chatInner(
   signal?: AbortSignal,
 ): Promise<string> {
   const provider = settings.provider ?? 'auto';
+  if (messages.some((m) => m.images?.length)) {
+    // questions sur une image : seul Ollama propose des modèles de vision locaux
+    if (!(await ollamaReachable(settings.ollamaUrl)))
+      throw new Error("Les questions sur les images demandent un modèle de vision local via Ollama (ex. « ollama pull qwen2.5vl:3b » ou « llava »). Installez Ollama puis réessayez.");
+    return ollamaChat(settings, messages, onToken, signal, true);
+  }
   if (provider === 'cpu') return cpuChat(settings, messages, onToken, onProgress, signal);
   if (provider === 'ollama') return ollamaChat(settings, messages, onToken, signal);
   if (provider === 'auto') {
@@ -433,17 +443,21 @@ async function chatInner(
   return full;
 }
 
-async function ollamaChat(settings: AiSettings, messages: ChatMessage[], onToken: (t: string) => void, signal?: AbortSignal): Promise<string> {
+async function ollamaChat(settings: AiSettings, messages: ChatMessage[], onToken: (t: string) => void, signal?: AbortSignal, vision = false): Promise<string> {
   let full = '';
   // Modèle absent : on prend le premier modèle installé dans Ollama.
   let model = settings.ollamaModel;
   try {
     // les modèles d'embeddings (recherche par le sens) ne savent pas discuter : on les écarte
     const installed = (await listOllamaModels(settings.ollamaUrl)).filter((m) => !/embed|bge|minilm|e5-|gte|arctic/i.test(m));
-    if (installed.length && !installed.some((m) => m === model || m.startsWith(model + ':'))) model = installed[0];
+    if (vision) {
+      const v = installed.find((m) => VISION_RE.test(m)) ?? (VISION_RE.test(model) ? model : undefined);
+      if (!v) throw new Error('Aucun modèle de vision dans Ollama : lancez « ollama pull qwen2.5vl:3b » (ou « llava »), puis réessayez.');
+      model = v;
+    } else if (installed.length && !installed.some((m) => m === model || m.startsWith(model + ':'))) model = installed[0];
     if (!installed.length) throw new Error('Ollama ne contient aucun modèle : lancez « ollama pull qwen2.5:3b ».');
   } catch (e) {
-    if ((e as Error).message.startsWith('Ollama ne contient')) throw e;
+    if (/^(Ollama ne contient|Aucun modèle de vision)/.test((e as Error).message)) throw e;
   }
   engineLabel = `Ollama (${model})`;
   const res = await ollamaFetch(`${settings.ollamaUrl.replace(/\/$/, '')}/api/chat`, {

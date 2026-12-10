@@ -74,6 +74,8 @@ export interface Annotation {
   underline?: boolean;
   align?: 'left' | 'center' | 'right';
   original?: string; // texte d'origine remplacé
+  /** instant d'un enregistrement audio pendant lequel l'annotation a été posée */
+  audio?: { rec: string; t: number };
   createdAt: number;
 }
 

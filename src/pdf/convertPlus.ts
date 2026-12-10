@@ -20,7 +20,7 @@ export interface Line {
   cells: { x: number; x2: number; text: string; bold: boolean }[];
 }
 
-async function pageItems(pdf: PDFDocumentProxy, i: number): Promise<{ items: Item[]; width: number; height: number }> {
+export async function pageItems(pdf: PDFDocumentProxy, i: number): Promise<{ items: Item[]; width: number; height: number }> {
   const page = await pdf.getPage(i + 1);
   const vp = page.getViewport({ scale: 1 });
   const tc = await page.getTextContent();

@@ -5,6 +5,8 @@ import { baseName, download } from '../pdf/tools';
 import type { Annotation } from '../types';
 import { listen, speechSupported } from '../voice';
 
+import { RecordingsList } from './AudioBar';
+
 interface Props {
   fingerprint: string;
   docName: string;
@@ -106,6 +108,7 @@ export function NotesPanel(p: Props) {
         <h2>Notes</h2>
         <small className="muted">{saved ? '✓ enregistré' : '…'}</small>
       </header>
+      <RecordingsList fp={p.fingerprint} annotations={p.annotations} goTo={p.goTo} />
       <div className="seg">
         <button className={mode === 'edit' ? 'active' : ''} onClick={() => setMode('edit')}>Écrire</button>
         <button className={mode === 'preview' ? 'active' : ''} onClick={() => setMode('preview')}>Aperçu</button>

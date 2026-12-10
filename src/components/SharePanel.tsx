@@ -50,7 +50,7 @@ export function SharePanel(p: Props) {
         <button className={tab === 'review' ? 'active' : ''} onClick={() => setTab('review')}>Relire ensemble</button>
         <button className={tab === 'sign' ? 'active' : ''} onClick={() => setTab('sign')}>Signatures</button>
       </div>
-      {tab === 'connect' && <Connect onConnected={() => setTab('sync')} />}
+      {tab === 'connect' && <Connect ctx={p.ctx} annotations={p.annotations} onConnected={() => setTab('sync')} />}
       {tab === 'sync' && (connected ? <Sync /> : <NeedConnection go={() => setTab('connect')} />)}
       {tab === 'review' && (connected ? <Review ctx={p.ctx} annotations={p.annotations} /> : <NeedConnection go={() => setTab('connect')} />)}
       {tab === 'sign' && <Sign {...p} connected={connected} />}
@@ -68,7 +68,7 @@ function NeedConnection({ go }: { go: () => void }) {
 
 /* ----- Connexion par QR code ------------------------------------------------- */
 
-function Connect({ onConnected }: { onConnected: () => void }) {
+function Connect({ ctx, annotations, onConnected }: { ctx: DocCtx | null; annotations: Annotation[]; onConnected: () => void }) {
   const [role, setRole] = useState<'host' | 'guest' | null>(null);
   const [code, setCode] = useState('');
   const [qr, setQr] = useState('');
@@ -129,6 +129,7 @@ function Connect({ onConnected }: { onConnected: () => void }) {
     return (
       <div className="col">
         <p>✓ Connecté{session.peer.remoteName ? ` à ${session.peer.remoteName}` : ''}. Les données passent directement d'un appareil à l'autre, chiffrées.</p>
+        <Continuity ctx={ctx} annotations={annotations} />
         <button onClick={() => setSessionPeer(null)}>Se déconnecter</button>
       </div>
     );
@@ -249,6 +250,32 @@ function Sync() {
       <button className="primary" onClick={() => { setLog(['Synchronisation…']); sendManifest(session.peer!); }}>Synchroniser maintenant</button>
       <p className="muted">{sent} document(s) envoyé(s) · {received} reçu(s)</p>
       <div className="sync-log">{log.map((l, i) => <div key={i}>{l}</div>)}</div>
+    </div>
+  );
+}
+
+/* ----- Continuité entre appareils --------------------------------------------- */
+
+export const followState = { on: false };
+
+function Continuity({ ctx, annotations }: { ctx: DocCtx | null; annotations: Annotation[] }) {
+  const [follow, setFollow] = useState(followState.on);
+  return (
+    <div className="continuity">
+      <button
+        className="primary"
+        disabled={!ctx}
+        onClick={async () => {
+          if (!ctx) return;
+          await session.peer!.sendFile({ type: 'continue-here', name: ctx.name, annotations, page: ctx.currentPage }, await ctx.getBytesRaw());
+          ctx.notify(`Document envoyé : l'autre appareil reprend à la page ${ctx.currentPage + 1}.`);
+        }}
+      >
+        Continuer sur l'autre appareil (page {(ctx?.currentPage ?? 0) + 1})
+      </button>
+      <label className="check">
+        <input type="checkbox" checked={follow} onChange={(e) => { followState.on = e.target.checked; setFollow(e.target.checked); }} /> L'autre appareil suit ma lecture (même page)
+      </label>
     </div>
   );
 }

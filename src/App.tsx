@@ -46,7 +46,10 @@ import { DialogHost, ui } from './dialogs';
 import { download, extractPages, baseName, assemblePages, imagesToPdf } from './pdf/tools';
 import { textToPdf } from './pdf/advanced';
 import { findDefinition, type Definition } from './insights';
+import { followState } from './components/SharePanel';
 import { DefinePopover } from './components/DefinePopover';
+import { AudioChip, audioStamp } from './components/AudioBar';
+import { fmtMs, playAt } from './audioNotes';
 import { identity, movePages, remapAnnotations, type LayoutItem } from './pageLayout';
 import { renderPageToCanvas, canvasToBlob, openPdf } from './pdf/engine';
 import { loadDeck, newCard, saveDeck } from './study';
@@ -338,7 +341,10 @@ export default function App() {
         sizes.push({ w: vp.width, h: vp.height });
       }
       const outline = await getOutline(pdf).catch(() => []);
-      const fingerprint = pdf.fingerprints[0] ?? uid();
+      let fingerprint = pdf.fingerprints[0] ?? uid();
+      // même identifiant mais autre contenu (version signée, modifiée…) : c'est un autre document
+      const sameId = docsRef.current.find((d) => d.fingerprint === fingerprint);
+      if (!existingId && sameId && sameId.bytes.length !== bytes.length) fingerprint = `${fingerprint}-${pdf.fingerprints[1] ?? bytes.length.toString(36)}`;
 
       if (existingId) {
         patchDoc(existingId, (d) => ({
@@ -481,9 +487,11 @@ export default function App() {
     [activeId, patchDoc],
   );
   const onAdd = useCallback(
-    (a: Annotation) => {
-      setAnns((l) => [...l, a]);
+    (a0: Annotation) => {
       const d = docRef.current;
+      const st = d && !a0.audio ? audioStamp(d.fingerprint) : undefined;
+      const a = st ? { ...a0, audio: st } : a0;
+      setAnns((l) => [...l, a]);
       if (d?.review) session.peer?.send({ type: 'ann-add', fp: d.fingerprint, ann: a });
     },
     [setAnns],
@@ -515,7 +523,17 @@ export default function App() {
     const attach = () => {
       off?.();
       off = session.peer?.on(async (m) => {
-        if (m.type === 'review-open' || m.type === 'sig-file') {
+        if (m.type === 'continue-here') {
+          await loadInto(m.bytes as Uint8Array, String(m.name), undefined, undefined, undefined, {
+            annotations: (m.annotations as Annotation[]) ?? undefined,
+            forceNew: true,
+            startPage: Number(m.page) || 0,
+          });
+          notify(`Reprise de « ${m.name} » à la page ${(Number(m.page) || 0) + 1}`);
+        } else if (m.type === 'follow-page') {
+          const d = docRef.current;
+          if (d && d.fingerprint === m.fp) viewer.current?.scrollToPage(Number(m.page));
+        } else if (m.type === 'review-open' || m.type === 'sig-file') {
           await loadInto(m.bytes as Uint8Array, String(m.name), undefined, undefined, undefined, {
             annotations: (m.annotations as Annotation[]) ?? undefined,
             review: m.type === 'review-open',
@@ -1012,6 +1030,11 @@ export default function App() {
   };
   const [translateLang, setTranslateLang] = useState<string | undefined>();
   const panelCloseTimer = useRef<number | undefined>(undefined);
+  // continuité : l'autre appareil suit la page lue
+  useEffect(() => {
+    const d = docRef.current;
+    if (followState.on && session.peer?.open && d) session.peer.send({ type: 'follow-page', fp: d.fingerprint, page });
+  }, [page]);
   const [definePop, setDefinePop] = useState<{ x: number; y: number; term: string; def: Definition | null } | null>(null);
   const defineAt = (term: string, x: number, y: number) => {
     const texts = docRef.current?.texts;
@@ -1322,6 +1345,7 @@ export default function App() {
         items.push(
           { header: 'Annotation' },
           ...(hit.text ? [{ label: 'Copier le texte', icon: 'copy' as IconName, action: () => navigator.clipboard?.writeText(hit.text!) }] : []),
+          ...(hit.audio ? [{ label: `Écouter l'enregistrement à ${fmtMs(hit.audio.t)}`, icon: 'speak' as IconName, action: () => playAt(hit.audio!.rec, hit.audio!.t).catch((err) => notify((err as Error).message)) }] : []),
           { label: 'Modifier (couleur, épaisseur, opacité…)', icon: 'palette' as IconName, action: () => setInspect({ id: hit.id, x: e.clientX, y: e.clientY }) },
           { label: "Supprimer l'annotation", icon: 'trash', danger: true, action: () => onDelete(hit.id) },
           'sep',
@@ -2080,7 +2104,7 @@ export default function App() {
               />
             )}
             {doc && (panel === 'study' || kept.study) && (
-              <div className="keep" hidden={panel !== 'study'}><StudyPanel key={doc.id} fingerprint={doc.fingerprint} docName={doc.name} texts={doc.texts} currentPage={page} annotations={doc.annotations} ai={ai} goTo={goTo} /></div>
+              <div className="keep" hidden={panel !== 'study'}><StudyPanel key={doc.id} fingerprint={doc.fingerprint} docName={doc.name} texts={doc.texts} currentPage={page} annotations={doc.annotations} ai={ai} goTo={goTo} numPages={doc.pdf.numPages} chapters={doc.outline.filter((o) => o.page != null).map((o) => ({ title: o.title, page: o.page! }))} /></div>
             )}
             {doc && panel === 'notes' && (
               <NotesPanel fingerprint={doc.fingerprint} docName={doc.name} currentPage={page} annotations={doc.annotations} goTo={goTo} />
@@ -2182,6 +2206,7 @@ export default function App() {
             {doc.annotations.length > 0 && <span className="sb-item muted">{doc.annotations.length} annotation(s)</span>}
             {doc.dirty && <span className="sb-item warn-dot">● Modifications non enregistrées</span>}
             {doc.review && <span className="sb-item ok-badge">● Relecture partagée</span>}
+            <AudioChip fp={doc.fingerprint} docName={doc.name} notify={notify} />
             <span className="spacer" />
             <div className="seg sb-seg" role="group" aria-label="Disposition">
               <button className={layout === 'single' ? 'active' : ''} onClick={() => setLayout('single')} title="Une page"><Icon name="pages" size={14} /></button>
@@ -2258,6 +2283,7 @@ export default function App() {
           getBytes={getBytes}
           hasAnnotations={doc.annotations.length > 0}
           zone={imgExport.zone}
+          ai={ai}
           notify={notify}
           onClose={() => setImgExport(null)}
         />
@@ -2266,7 +2292,7 @@ export default function App() {
         <CompareView a={doc.pdf} b={comparing.pdf} nameA={doc.name} nameB={comparing.name} onClose={() => setComparing(null)} />
       )}
       {translating && doc?.texts && (
-        <TranslateView pdf={doc.pdf} texts={doc.texts} ai={ai} fingerprint={doc.fingerprint} name={doc.name} startPage={page} initialLang={translateLang} onClose={() => setTranslating(false)} />
+        <TranslateView pdf={doc.pdf} texts={doc.texts} ai={ai} fingerprint={doc.fingerprint} name={doc.name} startPage={page} initialLang={translateLang} getBytes={getBytes} onClose={() => setTranslating(false)} />
       )}
       {scanning && (
         <ScanModal

@@ -38,7 +38,7 @@ export const Icons = {
   unlock: LockOpen, pii: ShieldCheck, meta: Info, compress: Minimize2, repair: Wrench, compare: GitCompareArrows,
   refs: Quote, archive: Archive,
   // menus contextuels
-  table: Sheet, receipt: Receipt, wand: Wand2, calendar: CalendarClock,
+  table: Sheet, receipt: Receipt, wand: Wand2, calendar: CalendarClock, shield: ShieldCheck,
   copy: Copy, trash: Trash2, rotateCw: RotateCw, rotateCcw: RotateCcw, speak: Volume2, cite: MessageSquareQuote,
   card: BookmarkPlus, back: ChevronLeft, next: ChevronRight, close: X, palette: Palette, file: FileText, picture: Image, hash: Hash,
   sign: FileSignature, swap: ArrowRightLeft, edit: SquarePen,
