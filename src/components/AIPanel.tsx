@@ -5,6 +5,7 @@ import { Bm25Index, chunkPages, type Chunk } from '../ai/retrieval';
 import { loadSetting, saveSetting } from '../memory';
 import { findContradictions, findDeadlines, toIcs, type Contradiction, type Deadline } from '../insights';
 import { download } from '../pdf/tools';
+import { readability, readabilityMarkdown } from '../readability';
 import { isTauri } from '../platform';
 import { MindMap, parseOutline, type MapNode } from './MindMap';
 import type { Annotation, PageText } from '../types';
@@ -157,6 +158,28 @@ export function AIPanel(p: Props) {
   const [role, setRole] = useState('client / acheteur');
   const [rules, setRules] = useState<string>(() => loadSetting('clauseRules', DEFAULT_RULES));
   const [rulesOpen, setRulesOpen] = useState(false);
+  // résumé de la page affichée, mis à jour au fil de la lecture
+  const [live, setLive] = useState<boolean>(() => loadSetting('liveSummary', false));
+  const [liveText, setLiveText] = useState<Record<number, string>>({});
+  useEffect(() => {
+    if (!live || !p.texts || liveText[p.currentPage] != null) return;
+    const page = p.currentPage;
+    const txt = p.texts[page]?.text ?? '';
+    if (txt.trim().length < 80) {
+      setLiveText((m) => ({ ...m, [page]: 'Page sans texte suffisant.' }));
+      return;
+    }
+    const ctrl = new AbortController();
+    const t = setTimeout(() => {
+      chat(p.settings, [{ role: 'system', content: 'Résume la page en UNE phrase de 25 mots maximum, dans la langue du texte.' }, { role: 'user', content: txt.slice(0, 4000) }], () => {}, () => {}, ctrl.signal, 'Résumé de la page')
+        .then((out) => setLiveText((m) => ({ ...m, [page]: out.trim() })))
+        .catch(() => {});
+    }, 1200);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [live, p.currentPage, p.texts]); // eslint-disable-line react-hooks/exhaustive-deps
   const addWeb = async () => {
     const v = webUrl.trim();
     if (!v) return;
@@ -788,6 +811,8 @@ export function AIPanel(p: Props) {
         )}
         <button disabled={busy || !p.texts} onClick={deadlines}>Échéances → agenda</button>
         <button disabled={busy || !p.texts} onClick={contradictions}>Repérer les incohérences</button>
+        <button disabled={busy || !p.texts} onClick={() => p.texts && setMsgs((m) => [...m, { role: 'user', content: 'Lisibilité du document' }, { role: 'assistant', content: readabilityMarkdown(readability(p.texts!)) }])}>Lisibilité</button>
+        <label className="check live-toggle"><input type="checkbox" checked={live} onChange={(e) => { setLive(e.target.checked); saveSetting('liveSummary', e.target.checked); }} /> Résumé de la page affichée</label>
         <button
           disabled={busy || !p.texts}
           onClick={() => pageAction('Liste les chiffres, dates, noms et définitions importants de cette page, sous forme de tableau Markdown.', `Données clés de la page ${p.currentPage + 1}`)}
@@ -806,6 +831,11 @@ export function AIPanel(p: Props) {
         </span>
       </div>
 
+      {live && p.texts && (
+        <div className="live-summary" aria-live="polite">
+          <small>Page {p.currentPage + 1}</small> {liveText[p.currentPage] ?? '…'}
+        </div>
+      )}
       {(progress || busy) && (
         <div className="busy-row">
           <div className="progress">

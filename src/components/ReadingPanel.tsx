@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PageText } from '../types';
 import { chat, type AiSettings } from '../ai/llm';
 import { Podcast } from './Podcast';
+import { listen, speechSupported } from '../voice';
 
 interface Extra {
   ai: AiSettings;
@@ -37,6 +38,60 @@ export function ReadingPanel({ texts, currentPage, goTo, ...x }: { texts: PageTe
     expert: 'Réécris ce texte pour un spécialiste : vocabulaire technique précis, plus dense, sans explications de base.',
   } as const;
   const rwKey = `${currentPage}:${level}`;
+  // écoute mains libres (voiture, casque) : lecture + commandes vocales
+  const [handsFree, setHandsFree] = useState(false);
+  const [heard, setHeard] = useState('');
+  const hfStop = useRef<(() => void) | null>(null);
+  const pageNow = useRef(currentPage);
+  pageNow.current = currentPage;
+  const say = (t: string) => {
+    const u = new SpeechSynthesisUtterance(t);
+    const v = voices.find((x) => x.name === voice);
+    if (v) { u.voice = v; u.lang = v.lang; }
+    speechSynthesis.speak(u);
+  };
+  const command = async (raw: string) => {
+    const c = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    setHeard(raw);
+    const num = c.match(/(?:page|chapitre)\s+(\d+)/);
+    if (/\b(stop|arrete|termine)\b/.test(c)) { speechSynthesis.cancel(); setSpeaking(false); }
+    else if (/\bpause\b/.test(c)) speechSynthesis.pause();
+    else if (/reprend|continue|lecture/.test(c)) { if (speechSynthesis.paused) speechSynthesis.resume(); else speak(pageNow.current); }
+    else if (/repete|encore/.test(c)) speak(pageNow.current);
+    else if (num) { const p = Math.max(0, Math.min((texts?.length ?? 1) - 1, +num[1] - 1)); goTo(p); speak(p); }
+    else if (/suivant|apres|prochaine/.test(c)) { const p = Math.min((texts?.length ?? 1) - 1, pageNow.current + 1); goTo(p); speak(p); }
+    else if (/precedent|avant|retour/.test(c)) { const p = Math.max(0, pageNow.current - 1); goTo(p); speak(p); }
+    else if (/resum/.test(c) && texts?.[pageNow.current]) {
+      speechSynthesis.cancel();
+      say('Je résume la page.');
+      try {
+        const out = await chat(x.ai, [{ role: 'system', content: 'Résume oralement en 3 phrases simples, sans liste ni symbole.' }, { role: 'user', content: texts[pageNow.current].text.slice(0, 4000) }], () => {}, () => {}, undefined, 'Résumé vocal');
+        say(out);
+      } catch (e) {
+        say("Le résumé n'est pas disponible.");
+      }
+    }
+  };
+  const toggleHandsFree = () => {
+    if (handsFree) {
+      hfStop.current?.();
+      hfStop.current = null;
+      setHandsFree(false);
+      return;
+    }
+    setHandsFree(true);
+    speak(currentPage);
+    const loop = () => {
+      hfStop.current = listen({
+        continuous: true,
+        onText: (t, fin) => fin && command(t),
+        onEnd: () => hfStop.current && setTimeout(loop, 300), // l'écoute redémarre tant que le mode est actif
+        onError: () => {},
+      });
+    };
+    loop();
+  };
+  useEffect(() => () => hfStop.current?.(), []);
   useEffect(() => {
     if (level === 'original' || rewritten[rwKey] != null || !texts?.[currentPage]?.text.trim()) return;
     rwCtrl.current?.abort();
@@ -138,6 +193,13 @@ export function ReadingPanel({ texts, currentPage, goTo, ...x }: { texts: PageTe
       <div className="col">
         <button onClick={x.onTranslate} disabled={!texts}>🌐 Traduction côte à côte du document</button>
         <button onClick={x.onPresent}>▶ Mode présentation (plein écran, laser)</button>
+        <button onClick={() => window.dispatchEvent(new CustomEvent('nova:zen'))}>🧘 Mode zen (ambiance, Pomodoro, statistiques)</button>
+        {tts && speechSupported() && (
+          <button className={handsFree ? 'primary' : ''} disabled={!texts} onClick={toggleHandsFree}>
+            {handsFree ? '⏹ Quitter l\'écoute mains libres' : '🚗 Écoute mains libres (voiture, casque)'}
+          </button>
+        )}
+        {handsFree && <small className="muted">Dites : « pause », « reprends », « répète », « page suivante », « page 12 », « résume », « stop ».{heard ? ` Entendu : « ${heard} »` : ''}</small>}
       </div>
       <details>
         <summary>Confort de lecture</summary>

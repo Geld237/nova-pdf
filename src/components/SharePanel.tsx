@@ -8,6 +8,7 @@ import { saveFile, isNative, platformName } from '../platform';
 import { loadProfile } from '../profile';
 import type { DocCtx } from './ToolsPanel';
 import type { Annotation } from '../types';
+import { addStudent, classroom } from '../classroom';
 
 interface Props {
   ctx: DocCtx | null;
@@ -17,7 +18,7 @@ interface Props {
   pickSignature: () => Promise<string | null>;
 }
 
-type Tab = 'connect' | 'sync' | 'review' | 'sign';
+type Tab = 'connect' | 'sync' | 'review' | 'sign' | 'class' | 'ephemeral' | 'remote';
 
 export function SharePanel(p: Props) {
   const [tab, setTab] = useState<Tab>('connect');
@@ -49,11 +50,17 @@ export function SharePanel(p: Props) {
         <button className={tab === 'sync' ? 'active' : ''} onClick={() => setTab('sync')}>Synchroniser</button>
         <button className={tab === 'review' ? 'active' : ''} onClick={() => setTab('review')}>Relire ensemble</button>
         <button className={tab === 'sign' ? 'active' : ''} onClick={() => setTab('sign')}>Signatures</button>
+        <button className={tab === 'class' ? 'active' : ''} onClick={() => setTab('class')}>Classe</button>
+        <button className={tab === 'ephemeral' ? 'active' : ''} onClick={() => setTab('ephemeral')}>Éphémère</button>
+        <button className={tab === 'remote' ? 'active' : ''} onClick={() => setTab('remote')}>Télécommande</button>
       </div>
       {tab === 'connect' && <Connect ctx={p.ctx} annotations={p.annotations} onConnected={() => setTab('sync')} />}
       {tab === 'sync' && (connected ? <Sync /> : <NeedConnection go={() => setTab('connect')} />)}
       {tab === 'review' && (connected ? <Review ctx={p.ctx} annotations={p.annotations} /> : <NeedConnection go={() => setTab('connect')} />)}
       {tab === 'sign' && <Sign {...p} connected={connected} />}
+      {tab === 'class' && <Classroom ctx={p.ctx} annotations={p.annotations} />}
+      {tab === 'ephemeral' && (connected ? <Ephemeral ctx={p.ctx} /> : <NeedConnection go={() => setTab('connect')} />)}
+      {tab === 'remote' && (connected ? <Remote /> : <NeedConnection go={() => setTab('connect')} />)}
     </div>
   );
 }
@@ -250,6 +257,157 @@ function Sync() {
       <button className="primary" onClick={() => { setLog(['Synchronisation…']); sendManifest(session.peer!); }}>Synchroniser maintenant</button>
       <p className="muted">{sent} document(s) envoyé(s) · {received} reçu(s)</p>
       <div className="sync-log">{log.map((l, i) => <div key={i}>{l}</div>)}</div>
+    </div>
+  );
+}
+
+/* ----- Mode classe : plusieurs élèves ---------------------------------------- */
+
+function Classroom({ ctx, annotations }: { ctx: DocCtx | null; annotations: Annotation[] }) {
+  const [, force] = useState(0);
+  const [pending, setPending] = useState<{ peer: Peer; qr: string; code: string } | null>(null);
+  const [answer, setAnswer] = useState('');
+  const [scan, setScan] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    const l = () => force((n) => n + 1);
+    classroom.listeners.add(l);
+    return () => {
+      classroom.listeners.delete(l);
+    };
+  }, []);
+  const invite = async () => {
+    setErr('');
+    const peer = new Peer(true);
+    peer.onState((st) => {
+      if (st === 'open') {
+        peer.send({ type: 'hello', name: `${loadProfile().prenom || 'Enseignant'} (${platformName()})` });
+        addStudent(peer);
+        setPending(null);
+        setAnswer('');
+      }
+    });
+    const code = await peer.createOffer();
+    setPending({ peer, code, qr: await QRCode.toDataURL(code, { errorCorrectionLevel: 'L', margin: 1, width: 260 }) });
+  };
+  const accept = async (v: string) => {
+    setScan(false);
+    try {
+      await pending!.peer.acceptAnswer(v.trim());
+    } catch (e) {
+      setErr(`Code invalide : ${(e as Error).message}`);
+    }
+  };
+  const students = classroom.peers.filter((x) => x.open);
+  return (
+    <div className="col">
+      <p className="muted">
+        Côté enseignant : invitez chaque élève (un code par appareil, sans serveur ni compte). Côté élève : Connexion → « Rejoindre ».
+        Le document partagé et les annotations de chacun apparaissent chez tous, en direct.
+      </p>
+      <p><b>{students.length}</b> élève(s) connecté(s){students.length ? ` : ${students.map((x) => x.remoteName || 'élève').join(', ')}` : ''}</p>
+      {!pending ? (
+        <button onClick={invite}>＋ Inviter un élève</button>
+      ) : (
+        <div className="col">
+          <img src={pending.qr} alt="Code d'invitation" className="qr" />
+          <button onClick={() => navigator.clipboard?.writeText(pending.code)}>Copier le code</button>
+          {scan ? <QrScanner onCode={accept} onCancel={() => setScan(false)} /> : <button onClick={() => setScan(true)}>📷 Scanner la réponse de l'élève</button>}
+          <textarea aria-label="Réponse de l'élève" rows={2} placeholder="…ou collez la réponse de l'élève" value={answer} onChange={(e) => setAnswer(e.target.value)} />
+          <div className="row">
+            <button className="primary" disabled={!answer.trim()} onClick={() => accept(answer)}>Valider</button>
+            <button onClick={() => setPending(null)}>Annuler</button>
+          </div>
+          {err && <p className="error">{err}</p>}
+        </div>
+      )}
+      <button
+        className="primary"
+        disabled={!ctx || !students.length}
+        onClick={async () => {
+          if (!ctx) return;
+          const bytes = await ctx.getBytesRaw();
+          for (const st of students) await st.sendFile({ type: 'review-open', name: ctx.name, annotations }, bytes);
+          ctx.markReview();
+          ctx.notify(`Document partagé avec ${students.length} élève(s).`);
+        }}
+      >
+        Projeter le document à la classe
+      </button>
+    </div>
+  );
+}
+
+/* ----- Partage éphémère -------------------------------------------------------- */
+
+function Ephemeral({ ctx }: { ctx: DocCtx | null }) {
+  const [minutes, setMinutes] = useState(15);
+  const [sent, setSent] = useState<{ key: string; until: number; name: string }[]>([]);
+  return (
+    <div className="col">
+      <p className="muted">
+        L'autre appareil peut lire le document, sans l'enregistrer, l'exporter ni l'imprimer, puis il se ferme tout seul. Vous pouvez le retirer à tout moment.
+        (Une capture d'écran reste possible : ne partagez ainsi que ce que vous pourriez montrer.)
+      </p>
+      <label>Durée
+        <select value={minutes} onChange={(e) => setMinutes(+e.target.value)}>
+          <option value={5}>5 minutes</option>
+          <option value={15}>15 minutes</option>
+          <option value={60}>1 heure</option>
+          <option value={1440}>1 jour</option>
+        </select>
+      </label>
+      <button
+        className="primary"
+        disabled={!ctx}
+        onClick={async () => {
+          if (!ctx) return;
+          const key = Math.random().toString(36).slice(2);
+          const until = Date.now() + minutes * 60000;
+          await session.peer!.sendFile({ type: 'ephemeral-open', name: ctx.name, until, key }, await ctx.getBytes());
+          setSent((l) => [...l, { key, until, name: ctx.name }]);
+          ctx.notify('Document partagé en lecture éphémère.');
+        }}
+      >
+        Partager en lecture éphémère
+      </button>
+      {sent.map((x) => (
+        <div key={x.key} className="row">
+          <span>« {x.name} » jusqu'à {new Date(x.until).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span>
+          <button className="link danger" onClick={() => { session.peer?.send({ type: 'ephemeral-revoke', key: x.key }); setSent((l) => l.filter((y) => y.key !== x.key)); }}>Retirer maintenant</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ----- Télécommande (téléphone, montre) ---------------------------------------- */
+
+function Remote() {
+  const [start] = useState(Date.now());
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const key = (k: string) => {
+    session.peer?.send({ type: 'remote-key', key: k });
+    navigator.vibrate?.(15);
+  };
+  const el = Math.floor((now - start) / 1000);
+  return (
+    <div className="remote">
+      <p className="muted">Cet appareil pilote la présentation ou la lecture de l'autre écran.</p>
+      <div className="remote-time">{Math.floor(el / 60)}:{String(el % 60).padStart(2, '0')}</div>
+      <div className="remote-pad">
+        <button aria-label="Précédente" onClick={() => key('ArrowLeft')}>◀</button>
+        <button aria-label="Suivante" className="primary" onClick={() => key('ArrowRight')}>▶</button>
+      </div>
+      <div className="row">
+        <button onClick={() => key('b')}>Écran noir</button>
+        <button onClick={() => key('Home')}>Début</button>
+        <button onClick={() => key('Escape')}>Quitter</button>
+      </div>
     </div>
   );
 }
