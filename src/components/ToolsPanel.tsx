@@ -99,6 +99,7 @@ const CATALOG: { group: string; items: { id: string; label: string; icon: IconNa
       { id: 'protect', label: 'Protéger', icon: 'protect', color: ['#409cff', '#0060df'], keywords: 'mot de passe chiffrer' },
       { id: 'unlock', label: 'Déverrouiller', icon: 'unlock', color: ['#5fe07a', '#28a745'], keywords: 'mot de passe' },
       { id: 'certsign', label: 'Signature numérique', icon: 'sign', color: ['#30d158', '#1f8a3a'], keywords: 'certificat pades p12 pfx eidas électronique' },
+      { id: 'authenticity', label: 'Authenticité', icon: 'shield', color: ['#5e5ce6', '#3634a3'], keywords: 'falsification fraude vérifier signature qr empreinte faux retouche' },
       { id: 'pdfa', label: 'PDF/A (archivage)', icon: 'archive', color: ['#c69c6d', '#8a6a46'], keywords: 'archive norme iso long terme' },
       { id: 'pii', label: 'Anonymiser', icon: 'pii', color: ['#48484a', '#1c1c1e'], keywords: 'données personnelles caviarder rgpd' },
       { id: 'meta', label: 'Propriétés', icon: 'meta', color: ['#aeaeb2', '#636366'], keywords: 'métadonnées auteur titre' },

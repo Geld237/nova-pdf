@@ -5,6 +5,7 @@ import {
   type Card, type Deck, type Grade, type QuizQuestion,
 } from '../study';
 import type { Annotation, PageText } from '../types';
+import { OralExam, RevisionPlan } from './StudyPlus';
 
 interface Props {
   fingerprint: string;
@@ -14,6 +15,8 @@ interface Props {
   annotations: Annotation[];
   ai: AiSettings;
   goTo: (p: number) => void;
+  chapters?: { title: string; page: number }[];
+  numPages?: number;
 }
 
 const SYS = "Tu crées du matériel de révision fidèle au document, en français sauf si le document est dans une autre langue. Réponses courtes, sans inventer.";
@@ -21,7 +24,7 @@ const SYS = "Tu crées du matériel de révision fidèle au document, en frança
 /** Étude : fiches à répétition espacée et quiz. */
 export function StudyPanel(p: Props) {
   const [deck, setDeck] = useState<Deck | null>(null);
-  const [mode, setMode] = useState<'home' | 'review' | 'quiz'>('home');
+  const [mode, setMode] = useState<'home' | 'review' | 'quiz' | 'oral'>('home');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [globalDue, setGlobalDue] = useState(0);
@@ -99,6 +102,7 @@ export function StudyPanel(p: Props) {
   const due = dueCards(deck);
 
   if (mode === 'review') return <Review deck={deck} onSave={update} onExit={() => setMode('home')} goTo={p.goTo} />;
+  if (mode === 'oral' && p.texts) return <OralExam texts={p.texts} ai={p.ai} goTo={p.goTo} onExit={() => setMode('home')} />;
   if (mode === 'quiz') return <Quiz questions={quiz} onExit={() => setMode('home')} goTo={p.goTo} />;
 
   return (
@@ -116,6 +120,10 @@ export function StudyPanel(p: Props) {
       </button>
       {globalDue > due.length && <p className="muted">{globalDue} fiche(s) à réviser au total dans votre bibliothèque.</p>}
 
+      <details className="plan-box">
+        <summary>📅 Planning de révision jusqu'à l'examen</summary>
+        <RevisionPlan docName={p.docName} chapters={p.chapters ?? []} numPages={p.numPages ?? p.texts?.length ?? 1} />
+      </details>
       <h3 className="group">Créer des fiches avec l'IA</h3>
       <div className="row">
         <button disabled={!!busy} onClick={() => generateCards('highlights')}>De mes surlignages</button>
@@ -125,6 +133,7 @@ export function StudyPanel(p: Props) {
       <h3 className="group">Quiz</h3>
       <div className="row">
         <button disabled={!!busy || !p.texts} onClick={generateQuiz}>QCM généré par l'IA</button>
+        <button disabled={!!busy || !p.texts} onClick={() => setMode('oral')}>🎙 Examen oral</button>
         <button
           disabled={deck.cards.length < 4}
           onClick={() => {

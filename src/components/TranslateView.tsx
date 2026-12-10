@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { translatePdfLayout } from '../pdf/layoutTranslate';
 import { get, set } from 'idb-keyval';
 import { AbortedError, chat, type AiSettings } from '../ai/llm';
 import type { PDFDocumentProxy } from '../pdf/engine';
@@ -11,7 +12,7 @@ const LANGS = ['anglais', 'français', 'espagnol', 'allemand', 'italien', 'portu
 
 /** Traduction de tout le document, page originale et traduction côte à côte. */
 export function TranslateView({
-  pdf, texts, ai, fingerprint, name, startPage, initialLang, onClose,
+  pdf, texts, ai, fingerprint, name, startPage, initialLang, getBytes, onClose,
 }: {
   pdf: PDFDocumentProxy;
   texts: PageText[];
@@ -20,6 +21,7 @@ export function TranslateView({
   name: string;
   startPage: number;
   initialLang?: string;
+  getBytes: () => Promise<Uint8Array>;
   onClose: () => void;
 }) {
   const [lang, setLang] = useState(initialLang ?? 'anglais');
@@ -106,6 +108,26 @@ export function TranslateView({
         )}
         <small className="muted">{done}/{texts.length} pages {status && `· ${status.slice(0, 50)}`}</small>
         <span className="spacer" />
+        <button
+          disabled={running}
+          title="Le texte traduit remplace l'original à sa place : colonnes, images et couleurs conservées (langues à alphabet latin)"
+          onClick={async () => {
+            setRunning(true);
+            setError(null);
+            ctrl.current = new AbortController();
+            try {
+              const bytes = await translatePdfLayout(await getBytes(), pdf, lang, ai, (i, n) => setStatus(`mise en page : page ${i + 1}/${n}`), ctrl.current.signal);
+              download(bytes, `${baseName(name)}-${lang}-mise-en-page.pdf`);
+              setStatus('PDF traduit téléchargé');
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setRunning(false);
+            }
+          }}
+        >
+          PDF traduit (mise en page conservée)
+        </button>
         <button disabled={!done} onClick={async () => download(await toDocx(asTexts(), `${baseName(name)} (${lang})`), `${baseName(name)}-${lang}.docx`)}>Word</button>
         <button disabled={!done} onClick={async () => download(await textToPdf(asTexts().map((t) => t.text).join('\n\n'), `${baseName(name)} (${lang})`), `${baseName(name)}-${lang}.pdf`)}>PDF</button>
         <button className="icon" onClick={onClose} title="Fermer">✕</button>

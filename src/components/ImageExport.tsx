@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { zipSync } from 'fflate';
 import { openPdf, type PDFDocumentProxy } from '../pdf/engine';
 import { baseName, download } from '../pdf/tools';
+import { chat, type AiSettings } from '../ai/llm';
+import { toXlsx } from '../pdf/xlsx';
 import type { Rect } from '../types';
 
 /* Export en images : pages entières (PNG/JPG/WebP, résolution, plage, ZIP) ou zone capturée. */
@@ -59,11 +61,41 @@ interface Props {
   getBytes: () => Promise<Uint8Array>;
   hasAnnotations: boolean;
   zone?: { page: number; rect: Rect } | null;
+  ai?: AiSettings;
   notify: (m: string) => void;
   onClose: () => void;
 }
 
-export function ImageExport({ pdf, name, currentPage, getBytes, hasAnnotations, zone, notify, onClose }: Props) {
+export function ImageExport({ pdf, name, currentPage, getBytes, hasAnnotations, zone, notify, onClose, ai }: Props) {
+  // questions sur l'image capturée (modèle de vision local)
+  const [vq, setVq] = useState('');
+  const [vAnswer, setVAnswer] = useState('');
+  const [vBusy, setVBusy] = useState(false);
+  const askVision = async (mode: 'ask' | 'data') => {
+    if (!zone || !ai) return;
+    setVBusy(true);
+    setVAnswer('');
+    try {
+      const c = await renderTo(await source(), zone.page, 150, zone.rect);
+      const b64 = c.toDataURL('image/png').split(',')[1];
+      const prompt =
+        mode === 'data'
+          ? "Lis ce graphique ou ce tableau et donne ses données UNIQUEMENT au format CSV (séparateur point-virgule), première ligne = en-têtes, sans commentaire."
+          : vq.trim() || 'Décris et explique cette image : de quoi s’agit-il, que montre-t-elle, quelles sont les valeurs importantes ?';
+      let acc = '';
+      const out = await chat(ai, [{ role: 'user', content: prompt, images: [b64] }], (t) => { acc += t; setVAnswer(acc); }, () => {}, undefined, 'Vision');
+      if (mode === 'data') {
+        const rows = (out.match(/```(?:csv)?\n?([\s\S]*?)```/)?.[1] ?? out).split('\n').map((l) => l.trim()).filter((l) => /[;,\t]/.test(l)).map((l) => l.split(/;|\t|,(?=\S)/).map((x) => x.trim()));
+        if (rows.length < 2) throw new Error("Le modèle n'a pas renvoyé de données lisibles.");
+        download(new Blob([toXlsx([{ name: 'Données', header: true, rows }]) as BlobPart]), `${baseName(name)}-p${zone.page + 1}-donnees.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        notify(`${rows.length - 1} ligne(s) de données extraites vers Excel.`);
+      }
+    } catch (e) {
+      setVAnswer(`⚠︎ ${(e as Error).message}`);
+    } finally {
+      setVBusy(false);
+    }
+  };
   const [fmt, setFmt] = useState<Fmt>('png');
   const [q, setQ] = useState(0.9);
   const [dpi, setDpi] = useState(zone ? 300 : 150);
@@ -184,6 +216,16 @@ export function ImageExport({ pdf, name, currentPage, getBytes, hasAnnotations, 
         )}
         {!zone && pages.length > 1 && (
           <label className="check"><input type="checkbox" checked={zip} onChange={(e) => setZip(e.target.checked)} /> Regrouper dans un fichier ZIP</label>
+        )}
+        {zone && ai && (
+          <div className="vision-box">
+            <div className="row">
+              <input aria-label="Question sur l'image" placeholder="Question sur cette image (facultatif)…" value={vq} onChange={(e) => setVq(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && askVision('ask')} />
+              <button disabled={vBusy} onClick={() => askVision('ask')}>✦ Demander à l'IA</button>
+              <button disabled={vBusy} onClick={() => askVision('data')}>Graphique → Excel</button>
+            </div>
+            {(vAnswer || vBusy) && <div className="vision-answer">{vAnswer || 'Analyse de l’image…'}</div>}
+          </div>
         )}
         <div className="ie-actions">
           {busy && <small className="muted">⏳ {busy}</small>}

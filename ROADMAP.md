@@ -26,8 +26,10 @@ Traitement par lots (plusieurs PDF × OCR, en-tête/pied, Bates, filigrane, reca
 ## v1.1 — disponible ✅
 Assistant qui agit (« compresse, ajoute un pied de page Bates et signe » → plan validé puis exécuté) ; grille de clauses personnelle pour vérifier chaque contrat ; échéances d'un contrat vers l'agenda (.ics, rappels 7 j et 1 j avant) ; lecture à voix haute surlignée mot à mot, sur la page et en mode lecture ; définition d'un mot, d'un sigle ou d'une référence au double-clic, tirée du document ; factures, tickets et relevés bancaires vers Excel (un document ou un dossier entier) ; repérage des incohérences de chiffres entre les pages ; niveau de lecture réglable (simplifié, très simple, expert).
 
+## v1.2 — disponible ✅
+Signatures multiples : chaque nouvelle signature est ajoutée par enregistrement incrémental, les précédentes restent valides ; enregistrement audio synchronisé (cours, réunion) relié aux annotations ; traduction d'un PDF en gardant sa mise en page ; continuité entre appareils (reprendre à la même page, lecture suivie) ; questions sur une image et graphique → Excel avec un modèle de vision local ; détecteur de falsification (signatures vérifiées, révisions, chiffres dans une police isolée) ; empreinte d'authenticité par QR code ; examen oral (questions lues, réponse au micro, correction) ; planning de révision jusqu'à l'examen (.ics) ; remplissage d'un formulaire à la voix ; création d'un formulaire PDF en une phrase.
+
 ## Prochaines idées 💡
-- [ ] Signatures multiples par enregistrement incrémental (aujourd'hui, une nouvelle signature invalide les précédentes)
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne
 - [ ] Modification du texte avec ré-agencement automatique des paragraphes
