@@ -13,7 +13,8 @@ import { pdfToDocxRich, pdfToPptx, pdfToXlsx } from '../pdf/convertPlus';
 import { toPdfAImages, toPdfAKeep } from '../pdf/pdfa';
 import { certInfo, loadCert, signPdf } from '../pdf/pades';
 import { toXlsx } from '../pdf/xlsx';
-import { HeaderFooterForm } from './ProTools';
+import { HeaderFooterForm, comptaXlsx, invoiceRow } from './ProTools';
+import { extractInvoice, extractStatement, type StatementLine } from '../insights';
 import type { DocCtx } from './ToolsPanel';
 
 interface Item {
@@ -24,7 +25,7 @@ interface Item {
   msg?: string;
 }
 
-type Output = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'png' | 'txt';
+type Output = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'png' | 'txt' | 'compta';
 
 interface Steps {
   ocr: boolean;
@@ -123,6 +124,8 @@ export function BatchWS({ ctx }: { ctx: DocCtx }) {
       return s;
     };
     const formRows: Record<string, string>[] = [];
+    const comptaRows: string[][] = [];
+    const comptaOps: (StatementLine & { file: string })[] = [];
     let bates = hf.bates.start;
     for (const it of items) {
       if (stop.current) break;
@@ -186,6 +189,16 @@ export function BatchWS({ ctx }: { ctx: DocCtx }) {
           if (output === 'docx') files[uniq(`${base}.docx`)] = new Uint8Array(await (await pdfToDocxRich(d, base)).arrayBuffer());
           if (output === 'xlsx') files[uniq(`${base}.xlsx`)] = await pdfToXlsx(d);
           if (output === 'pptx') files[uniq(`${base}.pptx`)] = new Uint8Array(await (await pdfToPptx(d, base)).arrayBuffer());
+          if (output === 'compta') {
+            let tx = await extractAllText(d);
+            if (tx.map((t) => t.text).join('').replace(/\s/g, '').length < 20) {
+              say('OCR');
+              const res = await ocrPages(d, Array.from({ length: d.numPages }, (_, i) => i), ocrLang, (m, r) => say(`OCR ${Math.round(r * 100)} % ${m}`));
+              tx = res.map((r) => ({ page: r.page, text: r.text }));
+            }
+            comptaRows.push(invoiceRow(it.name, extractInvoice(tx.map((t) => t.text).join('\n'))));
+            comptaOps.push(...extractStatement(tx).map((o) => ({ ...o, file: it.name })));
+          }
           if (output === 'txt') files[uniq(`${base}.txt`)] = new TextEncoder().encode((await extractAllText(d)).map((t) => t.text).join('\n\n\f'));
           if (output === 'png')
             for (let i = 0; i < d.numPages; i++) {
@@ -205,6 +218,7 @@ export function BatchWS({ ctx }: { ctx: DocCtx }) {
       const cols = ['Fichier', ...new Set(formRows.flatMap((r) => Object.keys(r)).filter((k) => k !== 'Fichier'))];
       files['donnees-formulaires.xlsx'] = toXlsx([{ name: 'Réponses', header: true, rows: [cols, ...formRows.map((r) => cols.map((c) => r[c] ?? ''))] }]);
     }
+    if (comptaRows.length) files['comptabilite.xlsx'] = comptaXlsx(comptaRows, comptaOps);
     setRunning(false);
     setProgress('');
     const names = Object.keys(files);
@@ -301,6 +315,7 @@ export function BatchWS({ ctx }: { ctx: DocCtx }) {
             <option value="pptx">PowerPoint (.pptx)</option>
             <option value="png">Images PNG</option>
             <option value="txt">Texte (.txt)</option>
+            <option value="compta">Comptabilité (factures, relevés → Excel)</option>
           </select>
           {needsPdfOutput && <label>Suffixe <input value={suffix} onChange={(e) => setSuffix(e.target.value)} style={{ width: 90 }} /></label>}
         </div>

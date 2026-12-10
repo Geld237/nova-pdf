@@ -3,7 +3,7 @@
  * dans l'esprit des icônes macOS / iOS.
  */
 import {
-  Archive, ArrowRightLeft, Camera, ChevronRight, BookOpen, Bookmark, BookmarkPlus, ChevronLeft, Circle, ClipboardList, Combine, Copy, Crop,
+  Archive, ArrowRightLeft, Sheet, Receipt, Wand2, CalendarClock, Camera, ChevronRight, BookOpen, Bookmark, BookmarkPlus, ChevronLeft, Circle, ClipboardList, Combine, Copy, Crop,
   Droplets, Eraser, EyeOff, FileOutput, FilePlus2, FileSignature, FileText, FileType2, Files, FolderOpen,
   GalleryVertical, GitCompareArrows, GraduationCap, Hash, Highlighter, Image, ImageDown, Info, Languages, Layers,
   LayoutGrid, Library, ListOrdered, ListTree, Lock, LockOpen, Maximize, MessageSquareQuote, Mic, Minimize2, Minus,
@@ -38,6 +38,7 @@ export const Icons = {
   unlock: LockOpen, pii: ShieldCheck, meta: Info, compress: Minimize2, repair: Wrench, compare: GitCompareArrows,
   refs: Quote, archive: Archive,
   // menus contextuels
+  table: Sheet, receipt: Receipt, wand: Wand2, calendar: CalendarClock,
   copy: Copy, trash: Trash2, rotateCw: RotateCw, rotateCcw: RotateCcw, speak: Volume2, cite: MessageSquareQuote,
   card: BookmarkPlus, back: ChevronLeft, next: ChevronRight, close: X, palette: Palette, file: FileText, picture: Image, hash: Hash,
   sign: FileSignature, swap: ArrowRightLeft, edit: SquarePen,

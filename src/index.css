@@ -1087,3 +1087,33 @@ button.link { background: none; border: none; color: var(--accent); padding: 0; 
 .mindmap-scroll { overflow: auto; max-height: 460px; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
 .mindmap-scroll svg { display: block; }
 .web-src input { flex: 1; min-width: 0; }
+
+/* ---- Échéances / grille ---- */
+.deadlines ul { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.deadlines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.deadlines li small { flex-basis: 100%; padding-left: 24px; }
+.rules-box { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 8px; border-radius: 10px; background: var(--panel-2); }
+.rules-box textarea { width: 100%; resize: vertical; font: inherit; }
+
+/* ---- Assistant qui agit ---- */
+.agent-box { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; padding: 10px; border-radius: 14px; background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--panel)), var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border)); }
+.agent-input { display: flex; align-items: center; gap: 6px; }
+.agent-input input { flex: 1; min-width: 0; }
+.agent-spark { color: var(--accent); font-size: 16px; }
+.agent-plan ol { margin: 4px 0 6px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.agent-plan li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.agent-plan .agent-state { font-size: 12px; color: var(--muted); }
+.agent-plan li.st-ok .agent-state { color: var(--ok); }
+.agent-plan li.st-erreur .agent-state { color: var(--danger); }
+
+/* ---- Bulle de définition ---- */
+.define-pop { position: fixed; z-index: 400; width: 320px; max-width: calc(100vw - 16px); padding: 12px 14px; border-radius: 14px; background: var(--panel); box-shadow: 0 12px 40px rgba(0,0,0,.22), 0 0 0 1px var(--border); display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.define-pop p { margin: 0; line-height: 1.45; }
+.define-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+::highlight(tts) { background-color: rgba(255, 204, 0, .55); color: transparent; }
+.tts-live { white-space: pre-line; }
+mark.tts-word { background: #ffd60a; color: inherit; border-radius: 3px; padding: 0 1px; }
+table.kv { border-collapse: collapse; font-size: 13px; width: 100%; }
+table.kv th { text-align: left; color: var(--muted); font-weight: 500; padding: 3px 8px 3px 0; white-space: nowrap; vertical-align: top; }
+table.kv td { padding: 3px 0; word-break: break-all; }
+.level-row { margin-top: 6px; }

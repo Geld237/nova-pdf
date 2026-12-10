@@ -45,6 +45,8 @@ import { Workspace, type WorkspaceKind } from './components/Workspace';
 import { DialogHost, ui } from './dialogs';
 import { download, extractPages, baseName, assemblePages, imagesToPdf } from './pdf/tools';
 import { textToPdf } from './pdf/advanced';
+import { findDefinition, type Definition } from './insights';
+import { DefinePopover } from './components/DefinePopover';
 import { identity, movePages, remapAnnotations, type LayoutItem } from './pageLayout';
 import { renderPageToCanvas, canvasToBlob, openPdf } from './pdf/engine';
 import { loadDeck, newCard, saveDeck } from './study';
@@ -1008,7 +1010,121 @@ export default function App() {
     u.lang = 'fr-FR';
     speechSynthesis.speak(u);
   };
-  const askAi = (action: 'explain' | 'translate' | 'proofread' | 'rephrase', text: string) => {
+  const [translateLang, setTranslateLang] = useState<string | undefined>();
+  const panelCloseTimer = useRef<number | undefined>(undefined);
+  const [definePop, setDefinePop] = useState<{ x: number; y: number; term: string; def: Definition | null } | null>(null);
+  const defineAt = (term: string, x: number, y: number) => {
+    const texts = docRef.current?.texts;
+    if (!texts || !term.trim()) return;
+    setDefinePop({ x, y, term: term.trim(), def: findDefinition(term, texts) });
+  };
+  // lecture à voix haute : le mot lu est surligné sur la page PDF (API CSS Custom Highlight)
+  useEffect(() => {
+    const h = (e: Event) => {
+      const d = (e as CustomEvent).detail as { page: number; word: string; nth: number } | null;
+      const reg = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
+      const HL = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+      if (!reg || !HL) return;
+      reg.delete('tts');
+      if (!d || !d.word.trim()) return;
+      const layer = document.querySelector(`.page[data-page="${d.page}"] .textLayer`);
+      if (!layer) return;
+      const nodes: Text[] = [];
+      const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) nodes.push(walk.currentNode as Text);
+      let full = '';
+      const starts = nodes.map((n) => {
+        const s0 = full.length;
+        full += n.data;
+        return s0;
+      });
+      let idx = -1;
+      for (let k = 0, from = 0; k <= d.nth; k++) {
+        idx = full.indexOf(d.word, from);
+        if (idx < 0) break;
+        from = idx + d.word.length;
+      }
+      if (idx < 0) idx = full.indexOf(d.word);
+      if (idx < 0) return;
+      const at = (pos: number) => {
+        let k = starts.length - 1;
+        while (k > 0 && starts[k] > pos) k--;
+        return { node: nodes[k], off: Math.min(pos - starts[k], nodes[k].data.length) };
+      };
+      const a0 = at(idx);
+      const b0 = at(idx + d.word.length);
+      const r = document.createRange();
+      r.setStart(a0.node, a0.off);
+      r.setEnd(b0.node, b0.off);
+      reg.set('tts', new HL(r));
+    };
+    window.addEventListener('nova:tts-word', h);
+    return () => window.removeEventListener('nova:tts-word', h);
+  }, []);
+  // double-clic (ou double toucher) sur un mot ou un sigle : sa définition dans le document
+  useEffect(() => {
+    // mot sous le pointeur, même quand un calque d'annotation recouvre le texte
+    const wordAt = (x: number, y: number, target?: EventTarget | null) => {
+      const inside = (el: Element) => {
+        const b = el.getBoundingClientRect();
+        return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+      };
+      const t = target as HTMLElement | null;
+      const page = t?.closest?.('.page');
+      const span = (t?.matches?.('.textLayer span') ? t : undefined) ??
+        (Array.from(page?.querySelectorAll('.textLayer span') ?? []).find((el) => el.childNodes.length && inside(el)) as HTMLElement | undefined);
+      const node = span && Array.from(span.childNodes).find((n) => n.nodeType === Node.TEXT_NODE) as Text | undefined;
+      if (!node) return '';
+      const r = document.createRange();
+      let hit = -1;
+      for (let i = 0; i < node.data.length; i++) {
+        r.setStart(node, i);
+        r.setEnd(node, i + 1);
+        const b = r.getBoundingClientRect();
+        if (x >= b.left && x <= b.right) {
+          hit = i;
+          break;
+        }
+      }
+      if (hit < 0) return '';
+      const isW = (c: string) => /[\p{L}\p{N}'’&-]/u.test(c);
+      let a0 = hit;
+      let b0 = hit;
+      while (a0 > 0 && isW(node.data[a0 - 1])) a0--;
+      while (b0 < node.data.length && isW(node.data[b0])) b0++;
+      return node.data.slice(a0, b0).replace(/^['’-]+|['’-]+$/g, '');
+    };
+    const dbl = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest?.('.page')) return;
+      clearTimeout(panelCloseTimer.current); // un double-clic sur un mot ne referme pas les panneaux
+      setTimeout(() => {
+        const sel = window.getSelection()?.toString().trim() ?? '';
+        const w = sel && sel.length <= 40 && sel.split(/\s+/).length <= 3 ? sel : wordAt(e.clientX, e.clientY, e.target);
+        if (w && w.length >= 2) defineAt(w, e.clientX, e.clientY);
+      }, 30);
+    };
+    window.addEventListener('dblclick', dbl);
+    return () => window.removeEventListener('dblclick', dbl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const ask = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      setPanel('ai');
+      setTimeout(() => window.dispatchEvent(new CustomEvent('nova:ai', { detail: d })), 150);
+    };
+    const tr = (e: Event) => {
+      setTranslateLang((e as CustomEvent).detail?.lang);
+      setTranslating(true);
+    };
+    window.addEventListener('nova:ask-ai', ask);
+    window.addEventListener('nova:translate-doc', tr);
+    return () => {
+      window.removeEventListener('nova:ask-ai', ask);
+      window.removeEventListener('nova:translate-doc', tr);
+    };
+  }, []);
+  const askAi = (action: 'explain' | 'translate' | 'proofread' | 'rephrase' | 'define' | 'level', text: string) => {
     setPanel('ai');
     setTimeout(() => window.dispatchEvent(new CustomEvent('nova:ai', { detail: { action, text } })), 120);
   };
@@ -1170,6 +1286,7 @@ export default function App() {
         { label: 'Souligner', icon: 'underline', action: () => window.dispatchEvent(new CustomEvent('nova:mark-selection', { detail: { kind: 'underline' } })) },
         { label: 'Barrer', icon: 'strike', action: () => window.dispatchEvent(new CustomEvent('nova:mark-selection', { detail: { kind: 'strike' } })) },
         'sep',
+        ...(sel.length <= 60 ? [{ label: `Définition de « ${short} »`, icon: 'search' as IconName, action: () => defineAt(sel, e.clientX, e.clientY) }] : []),
         { label: "Expliquer avec l'IA", icon: 'ai', action: () => askAi('explain', sel) },
         { label: 'Traduire', icon: 'translate', action: () => askAi('translate', sel) },
         { label: 'Corriger (orthographe, grammaire)', icon: 'edit', action: () => askAi('proofread', sel) },
@@ -1882,8 +1999,11 @@ export default function App() {
                   const t = e.target as HTMLElement;
                   if (t.closest('input, textarea, select, [contenteditable], .text-edit-box, .ann-editor, .color-pop')) return;
                   // clic gauche ou droit au milieu : on referme les panneaux latéraux (droite ET gauche)
-                  closeSidePanels();
                   setBarsHidden(false); // un toucher fait réapparaître les barres masquées
+                  // sur du texte, on attend un éventuel double-clic (définition) avant de refermer
+                  clearTimeout(panelCloseTimer.current);
+                  if (e.button === 0 && t.closest('.textLayer')) panelCloseTimer.current = window.setTimeout(closeSidePanels, 320);
+                  else closeSidePanels();
                 }}
               >
               <Viewer
@@ -1967,6 +2087,7 @@ export default function App() {
             )}
             {doc && (panel === 'ai' || kept.ai) && (
               <div className="keep" hidden={panel !== 'ai'}><AIPanel key={doc.id}
+                docName={doc.name}
                 texts={doc.texts}
                 currentPage={page}
                 annotations={doc.annotations}
@@ -2145,7 +2266,7 @@ export default function App() {
         <CompareView a={doc.pdf} b={comparing.pdf} nameA={doc.name} nameB={comparing.name} onClose={() => setComparing(null)} />
       )}
       {translating && doc?.texts && (
-        <TranslateView pdf={doc.pdf} texts={doc.texts} ai={ai} fingerprint={doc.fingerprint} name={doc.name} startPage={page} onClose={() => setTranslating(false)} />
+        <TranslateView pdf={doc.pdf} texts={doc.texts} ai={ai} fingerprint={doc.fingerprint} name={doc.name} startPage={page} initialLang={translateLang} onClose={() => setTranslating(false)} />
       )}
       {scanning && (
         <ScanModal
@@ -2227,6 +2348,7 @@ export default function App() {
         );
       })()}
       <DialogHost />
+      {definePop && <DefinePopover {...definePop} goTo={goTo} explain={() => askAi('explain', definePop.term)} onClose={() => setDefinePop(null)} />}
       {dragOver && <div className="drop-overlay">Déposez vos PDF ici</div>}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>

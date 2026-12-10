@@ -2,7 +2,9 @@ import { clickInput } from '../platform';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AbortedError, aiDiagnostics, chat, lastEngine, customCpuModelName, gpuMarkedBroken, listOllamaModels, resetGpuFlag, setCustomCpuModel, CPU_MODELS, WEBLLM_MODELS, webGpuAvailable, type AiSettings, type ChatMessage } from '../ai/llm';
 import { Bm25Index, chunkPages, type Chunk } from '../ai/retrieval';
-import { saveSetting } from '../memory';
+import { loadSetting, saveSetting } from '../memory';
+import { findContradictions, findDeadlines, toIcs, type Contradiction, type Deadline } from '../insights';
+import { download } from '../pdf/tools';
 import { isTauri } from '../platform';
 import { MindMap, parseOutline, type MapNode } from './MindMap';
 import type { Annotation, PageText } from '../types';
@@ -11,6 +13,42 @@ interface Msg {
   role: 'user' | 'assistant';
   content: string;
   map?: MapNode;
+  deadlines?: Deadline[];
+  contra?: Contradiction[];
+}
+
+const DEFAULT_RULES = `Paiement à 30 jours maximum
+Pas de clause d'exclusivité
+Préavis de résiliation de 3 mois maximum
+Responsabilité plafonnée au montant du contrat
+Pas de reconduction tacite de plus d'un an
+Tribunal compétent : mon pays`;
+
+/** Échéances repérées : cases à cocher et export vers l'agenda. */
+function DeadlineList({ items, docName, goTo }: { items: Deadline[]; docName: string; goTo: (p: number) => void }) {
+  const [on, setOn] = useState<Set<number>>(() => new Set(items.map((_, i) => i).filter((i) => !/passée/.test(items[i].title))));
+  if (!items.length) return <p>Aucune échéance datée trouvée dans le document.</p>;
+  return (
+    <div className="deadlines">
+      <p><b>{items.length} échéance(s)</b> repérée(s) :</p>
+      <ul>
+        {items.map((d, i) => (
+          <li key={i}>
+            <label className="check">
+              <input type="checkbox" checked={on.has(i)} onChange={(e) => { const n = new Set(on); if (e.target.checked) n.add(i); else n.delete(i); setOn(n); }} />
+              <b>{d.date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</b> — {d.title}
+            </label>
+            <button className="link" onClick={() => goTo(d.page)}>[p. {d.page + 1}]</button>
+            <small className="muted">{d.context}</small>
+          </li>
+        ))}
+      </ul>
+      <button className="primary" disabled={!on.size} onClick={() => {
+        const ics = toIcs(items.filter((_, i) => on.has(i)), docName);
+        download(new Blob([ics], { type: 'text/calendar' }), `echeances-${docName.replace(/\.pdf$/i, '')}.ics`, 'text/calendar');
+      }}>Ajouter à mon agenda (.ics, rappels 7 j et 1 j avant)</button>
+    </div>
+  );
 }
 
 /** Récupère une page web et en extrait le texte lisible (source pour l'analyse multi-documents). */
@@ -65,6 +103,7 @@ interface Props {
   /** Documents pour les questions multi-documents (onglets ouverts ou bibliothèque). */
   corpus: (scope: 'tabs' | 'library') => Promise<CorpusDoc[]>;
   openAt: (docId: string, page: number) => void;
+  docName?: string;
   /** chapitres du document (sommaire) : le résumé avance chapitre par chapitre */
   chapters?: { title: string; page: number }[];
 }
@@ -116,6 +155,8 @@ export function AIPanel(p: Props) {
   const [webUrl, setWebUrl] = useState('');
   const [webBusy, setWebBusy] = useState(false);
   const [role, setRole] = useState('client / acheteur');
+  const [rules, setRules] = useState<string>(() => loadSetting('clauseRules', DEFAULT_RULES));
+  const [rulesOpen, setRulesOpen] = useState(false);
   const addWeb = async () => {
     const v = webUrl.trim();
     if (!v) return;
@@ -312,10 +353,14 @@ export function AIPanel(p: Props) {
   // Commandes reçues du menu contextuel (« Expliquer », « Traduire », « Résumer »)
   useEffect(() => {
     const h = (e: Event) => {
-      const d = (e as CustomEvent).detail as { action: 'explain' | 'translate' | 'ask' | 'proofread' | 'rephrase'; text: string };
+      const d = (e as CustomEvent).detail as { action: 'explain' | 'translate' | 'ask' | 'proofread' | 'rephrase' | 'summarize' | 'deadlines' | 'contradictions' | 'mindmap'; text: string };
       stopped.current = false;
       setScope('doc');
-      if (d.action === 'explain') {
+      if (d.action === 'summarize') summarizeDoc();
+      else if (d.action === 'deadlines') deadlines();
+      else if (d.action === 'contradictions') contradictions();
+      else if (d.action === 'mindmap') mindMap();
+      else if (d.action === 'explain') {
         const ctx = p.texts?.[p.currentPage]?.text.slice(0, 3000) ?? '';
         run(`Explique : « ${d.text.slice(0, 120)}${d.text.length > 120 ? '…' : ''} »`, [
           { role: 'system', content: SYSTEM },
@@ -382,6 +427,38 @@ export function AIPanel(p: Props) {
       c[c.length - 1] = { ...c[c.length - 1], map: tree };
       return c;
     });
+  };
+
+  const deadlines = () => {
+    if (!p.texts) return;
+    setMsgs((m) => [...m, { role: 'user', content: 'Échéances du document' }, { role: 'assistant', content: '', deadlines: findDeadlines(p.texts!) }]);
+  };
+
+  const contradictions = async () => {
+    if (!p.texts) return;
+    stopped.current = false;
+    const found = findContradictions(p.texts);
+    const text = found.length
+      ? `${found.length} incohérence(s) possible(s) :\n\n| Sujet | Valeurs trouvées |\n|---|---|\n${found.map((c) => `| ${c.subject} | ${c.values.map((v) => `${v.value} [p. ${v.page + 1}]`).join(' · ')} |`).join('\n')}`
+      : 'Aucune incohérence de chiffres, de durées ou de montants repérée entre les pages.';
+    setMsgs((m) => [...m, { role: 'user', content: 'Repérer les incohérences' }, { role: 'assistant', content: text, contra: found }]);
+  };
+
+  const verifyContradictions = (found: Contradiction[]) =>
+    run('Vérifier ces incohérences', [
+      { role: 'system', content: SYSTEM },
+      { role: 'user', content: `Voici des valeurs différentes trouvées pour un même sujet dans un document :\n${found.map((c) => `- ${c.subject} :\n${c.values.map((v) => `  • ${v.value} (p. ${v.page + 1}) : « ${v.context} »`).join('\n')}`).join('\n')}\n\nPour chacune, dis s'il s'agit d'une vraie contradiction ou d'une différence normale (sujets différents), et ce qu'il faut corriger.` },
+    ]);
+
+  const checkRules = async () => {
+    stopped.current = false;
+    if (!p.texts) return;
+    saveSetting('clauseRules', rules);
+    const lines = rules.split('\n').map((l) => l.trim()).filter(Boolean);
+    const sys = `${SYSTEM} Tu vérifies un contrat par rapport aux règles personnelles de l'utilisateur. Tu n'es pas un avocat.`;
+    const ask = `Mes règles :\n${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}\n\nTableau Markdown : | Règle | Verdict (✅ respectée / ❌ non respectée / ⚠️ non traitée) | Clause et page | Que demander |`;
+    const sample = p.texts.map((t) => `[p. ${t.page + 1}] ${t.text}`).join('\n').slice(0, BUDGET);
+    await run(`Vérifier avec ma grille (${lines.length} règles)`, [{ role: 'system', content: sys }, { role: 'user', content: `Contrat :\n${sample}\n\n${ask}` }]);
   };
 
   const contractReview = async () => {
@@ -698,6 +775,19 @@ export function AIPanel(p: Props) {
             {['client / acheteur', 'prestataire / vendeur', 'salarié', 'employeur', 'locataire', 'bailleur', 'partie neutre'].map((r) => <option key={r}>{r}</option>)}
           </select>
         </span>
+        <button disabled={busy || !p.texts} onClick={() => setRulesOpen(!rulesOpen)}>Ma grille de clauses…</button>
+        {rulesOpen && (
+          <div className="rules-box">
+            <small className="muted">Vos exigences, une par ligne. Chaque contrat est comparé à cette grille (mémorisée sur cet appareil).</small>
+            <textarea aria-label="Ma grille de clauses" rows={6} value={rules} onChange={(e) => setRules(e.target.value)} />
+            <div className="row">
+              <button className="primary" disabled={busy || !p.texts} onClick={checkRules}>Vérifier ce contrat avec ma grille</button>
+              <button className="link" onClick={() => setRules(DEFAULT_RULES)}>Exemple</button>
+            </div>
+          </div>
+        )}
+        <button disabled={busy || !p.texts} onClick={deadlines}>Échéances → agenda</button>
+        <button disabled={busy || !p.texts} onClick={contradictions}>Repérer les incohérences</button>
         <button
           disabled={busy || !p.texts}
           onClick={() => pageAction('Liste les chiffres, dates, noms et définitions importants de cette page, sous forme de tableau Markdown.', `Données clés de la page ${p.currentPage + 1}`)}
@@ -735,11 +825,12 @@ export function AIPanel(p: Props) {
         )}
         {msgs.map((m, i) => (
           <div key={i} className={`msg ${m.role}`}>
-            {m.map ? <MindMap tree={m.map} goTo={p.goTo} /> : <Cited text={m.content || '…'} goTo={p.goTo} openDoc={(k, page) => active[k] && !active[k].id.includes(':') ? p.openAt(active[k].id, page) : undefined} />}
+            {m.deadlines ? <DeadlineList items={m.deadlines} docName={p.docName ?? 'document.pdf'} goTo={p.goTo} /> : m.map ? <MindMap tree={m.map} goTo={p.goTo} /> : <Cited text={m.content || '…'} goTo={p.goTo} openDoc={(k, page) => active[k] && !active[k].id.includes(':') ? p.openAt(active[k].id, page) : undefined} />}
             {m.role === 'assistant' && m.content && !(busy && i === msgs.length - 1) && (
               <div className="msg-actions">
                 <button className="link" onClick={() => p.onToNotes(m.content)}>→ Ajouter aux notes</button>
                 <button className="link" onClick={() => navigator.clipboard?.writeText(m.content)}>Copier</button>
+                {m.contra && m.contra.length > 0 && <button className="link" onClick={() => verifyContradictions(m.contra!)}>Faire vérifier par l'IA</button>}
               </div>
             )}
           </div>
