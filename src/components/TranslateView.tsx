@@ -11,7 +11,7 @@ const LANGS = ['anglais', 'français', 'espagnol', 'allemand', 'italien', 'portu
 
 /** Traduction de tout le document, page originale et traduction côte à côte. */
 export function TranslateView({
-  pdf, texts, ai, fingerprint, name, startPage, onClose,
+  pdf, texts, ai, fingerprint, name, startPage, initialLang, onClose,
 }: {
   pdf: PDFDocumentProxy;
   texts: PageText[];
@@ -19,9 +19,10 @@ export function TranslateView({
   fingerprint: string;
   name: string;
   startPage: number;
+  initialLang?: string;
   onClose: () => void;
 }) {
-  const [lang, setLang] = useState('anglais');
+  const [lang, setLang] = useState(initialLang ?? 'anglais');
   const [tr, setTr] = useState<Record<number, string>>({});
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState('');

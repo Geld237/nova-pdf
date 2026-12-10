@@ -23,6 +23,9 @@ Thèmes sépia et contraste élevé, couleur d'accent ; inspecteur pour modifier
 ## v1.0 — disponible ✅
 Traitement par lots (plusieurs PDF × OCR, en-tête/pied, Bates, filigrane, recadrage, compression, aplatissement, métadonnées, PDF/A, protection, signature, conversion ; résultat en ZIP) ; reconnaissance automatique des champs d'un formulaire « papier » (lignes, cadres, cases à cocher), listes déroulantes et boutons radio, export/import des réponses en Excel/CSV, extraction des réponses de nombreux formulaires ; en-têtes et pieds de page à variables et numérotation Bates ; conversion PDF → Excel (tableaux détectés), PowerPoint et Word structuré (titres, gras, tableaux) ; IA : carte mentale exportable, corriger / reformuler une sélection, revue de contrat selon le point de vue, pages web et textes collés comme sources ; signature numérique par certificat (PAdES, .p12/.pfx, ou certificat personnel) ; export PDF/A-2b ; coller une image ou un texte (Ctrl+V) sur la page ou comme nouvelle page.
 
+## v1.1 — disponible ✅
+Assistant qui agit (« compresse, ajoute un pied de page Bates et signe » → plan validé puis exécuté) ; grille de clauses personnelle pour vérifier chaque contrat ; échéances d'un contrat vers l'agenda (.ics, rappels 7 j et 1 j avant) ; lecture à voix haute surlignée mot à mot, sur la page et en mode lecture ; définition d'un mot, d'un sigle ou d'une référence au double-clic, tirée du document ; factures, tickets et relevés bancaires vers Excel (un document ou un dossier entier) ; repérage des incohérences de chiffres entre les pages ; niveau de lecture réglable (simplifié, très simple, expert).
+
 ## Prochaines idées 💡
 - [ ] Signatures multiples par enregistrement incrémental (aujourd'hui, une nouvelle signature invalide les précédentes)
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes

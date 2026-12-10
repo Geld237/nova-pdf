@@ -8,6 +8,17 @@ import { certInfo, createSelfSigned, forgetCert, loadCert, saveCert, signPdf, ty
 import { toPdfAImages, toPdfAKeep } from '../pdf/pdfa';
 import { baseName, download, parseRanges } from '../pdf/tools';
 import type { DocCtx } from './ToolsPanel';
+import { extractInvoice, extractStatement, type InvoiceData, type StatementLine } from '../insights';
+import { toXlsx } from '../pdf/xlsx';
+import { extractAllText } from '../pdf/engine';
+
+export const INVOICE_HEAD = ['Fichier', 'Type', 'Fournisseur', 'N°', 'Date', 'Échéance', 'HT', 'TVA', 'TTC', 'Devise', 'IBAN', 'SIRET', 'TVA intracom.'];
+export const invoiceRow = (file: string, i: InvoiceData) => [file, i.type, i.fournisseur, i.numero, i.date, i.echeance, i.ht?.toFixed(2) ?? '', i.tva?.toFixed(2) ?? '', i.ttc?.toFixed(2) ?? '', i.devise, i.iban, i.siret, i.tvaIntra];
+export const comptaXlsx = (rows: string[][], ops: (StatementLine & { file: string })[]) =>
+  toXlsx([
+    { name: 'Factures', header: true, rows: [INVOICE_HEAD, ...rows] },
+    ...(ops.length ? [{ name: 'Opérations', header: true, rows: [['Fichier', 'Date', 'Libellé', 'Débit', 'Crédit', 'Page'], ...ops.map((l) => [l.file, l.date, l.libelle, l.debit?.toFixed(2) ?? '', l.credit?.toFixed(2) ?? '', String(l.page + 1)])] }] : []),
+  ]);
 
 const pick = (accept: string) =>
   new Promise<File | undefined>((res) => {
@@ -142,6 +153,10 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
     }
   };
 
+  // factures
+  const [inv, setInv] = useState<InvoiceData | null>(null);
+  const [ops, setOps] = useState<StatementLine[]>([]);
+
   // PDF/A
   const [pdfaMode, setPdfaMode] = useState<'keep' | 'image'>('keep');
   const [pdfaProg, setPdfaProg] = useState('');
@@ -261,6 +276,31 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
             <p className="muted">
               Signez en dernier, une fois le document terminé. Une nouvelle signature dans Nova réécrit le fichier : les signatures déjà présentes ne restent pas valides.
             </p>
+          </>
+        )}
+      </Section>
+
+      <Section id="invoices" title="Factures et relevés → comptabilité">
+        <p className="muted">Lit la facture, le ticket ou le relevé bancaire ouvert : fournisseur, numéro, dates, HT, TVA, TTC, IBAN, opérations. Pour un dossier entier : Traitement par lots → sortie « Comptabilité ».</p>
+        <button onClick={run('Lecture de la facture', async () => {
+          const texts = ctx.texts ?? (await extractAllText(ctx.pdf));
+          const full = texts.map((t) => t.text).join('\n');
+          if (full.replace(/\s/g, '').length < 20) throw new Error("Pas de texte : lancez d'abord l'OCR (document scanné).");
+          setInv(extractInvoice(full));
+          setOps(extractStatement(texts));
+        })}>Analyser ce document</button>
+        {inv && (
+          <>
+            <table className="kv">
+              <tbody>
+                {INVOICE_HEAD.slice(1).map((h, k) => {
+                  const v = invoiceRow(ctx.name, inv)[k + 1];
+                  return v ? <tr key={h}><th>{h}</th><td>{v}</td></tr> : null;
+                })}
+              </tbody>
+            </table>
+            {ops.length > 0 && <small className="muted">{ops.length} opération(s) bancaire(s) repérée(s).</small>}
+            <button className="primary" onClick={() => download(new Blob([comptaXlsx([invoiceRow(ctx.name, inv)], ops.map((o) => ({ ...o, file: ctx.name }))) as BlobPart]), `${base}-compta.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}>Télécharger le tableau Excel</button>
           </>
         )}
       </Section>

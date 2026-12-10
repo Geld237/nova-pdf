@@ -15,6 +15,7 @@ import { PiiTool } from './PiiTool';
 import { RefsTool } from './RefsTool';
 import { MoreTools } from './MoreTools';
 import { ProTools } from './ProTools';
+import { AgentBox } from './AgentBox';
 import { Thumb } from './Thumb';
 
 export interface DocCtx {
@@ -106,6 +107,7 @@ const CATALOG: { group: string; items: { id: string; label: string; icon: IconNa
   {
     group: 'Optimiser et analyser',
     items: [
+      { id: 'invoices', label: 'Factures → compta', icon: 'receipt', color: ['#34c759', '#248a3d'], keywords: 'facture relevé bancaire ticket dépense comptabilité tva excel' },
       { id: '#batch', label: 'Traitement par lots', icon: 'tools', color: ['#ff9f0a', '#ff6a00'], keywords: 'lot batch plusieurs fichiers masse zip' },
       { id: 'compress', label: 'Compresser', icon: 'compress', color: ['#66d47e', '#30b94d'], keywords: 'réduire taille' },
       { id: 'repair', label: 'Réparer', icon: 'repair', color: ['#ffb340', '#ff8a00'], keywords: 'corrompu' },
@@ -194,6 +196,7 @@ export function ToolsPanel({ ctx }: { ctx: DocCtx }) {
           <header className="panel-head">
             <h2>Outils</h2>
           </header>
+          <AgentBox ctx={ctx} />
           <input type="search" className="tool-search" placeholder="Rechercher un outil…" value={filter} onChange={(e) => setFilter(e.target.value)} />
           {CATALOG.map((g) => {
             const items = g.items.filter((t) => !f || `${t.label} ${t.keywords ?? ''} ${g.group}`.toLowerCase().includes(f));
