@@ -32,6 +32,9 @@ Signatures multiples : chaque nouvelle signature est ajoutée par enregistrement
 ## v1.3 — disponible ✅
 Modification d'un paragraphe entier avec réagencement du texte ; écriture manuscrite → texte, formule manuscrite → LaTeX ; historique du document (revenir à n'importe quel état) ; copies tracées par destinataire (retrouver l'origine d'une fuite) ; partage éphémère en lecture seule ; mode classe (plusieurs élèves, annotations relayées) ; carte des connaissances de la bibliothèque ; extensions (outils ajoutés par un script) ; résumé de la page affichée ; lisibilité du document ; écoute mains libres (voiture, casque) ; télécommande sur téléphone ou montre ; scan avec capture automatique et nom automatique ; PDF interactif de révision (réponses repliées, QCM à cocher) ; mode zen (ambiance, Pomodoro, statistiques de lecture).
 
+## v1.4 — disponible ✅
+IA en ligne au choix (clé gratuite Google Gemini, Groq, Mistral, OpenRouter ou serveur compatible OpenAI) quand l'IA locale ne fonctionne pas sur l'appareil, y compris pour les images ; traduction rapide (traducteur intégré du navigateur, IA en ligne en parallèle) ; connexion entre appareils par un code de 6 caractères (Wi-Fi ou données mobiles), relais TURN facultatif.
+
 ## Prochaines idées 💡
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne

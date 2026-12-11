@@ -8,6 +8,8 @@ import { download } from '../pdf/tools';
 import { readability, readabilityMarkdown } from '../readability';
 import { isTauri } from '../platform';
 import { MindMap, parseOutline, type MapNode } from './MindMap';
+import { CloudSettings } from './CloudSettings';
+import { CLOUD_PRESETS } from '../ai/llm';
 import type { Annotation, PageText } from '../types';
 
 interface Msg {
@@ -703,8 +705,10 @@ export function AIPanel(p: Props) {
               <option value="webllm">Carte graphique (WebGPU) — rapide</option>
               <option value="cpu">Processeur — fonctionne partout, plus lent</option>
               <option value="ollama">Ollama sur cet ordinateur</option>
+              <option value="cloud">En ligne (clé gratuite : Gemini, Groq, Mistral…) — rapide, tous appareils</option>
             </select>
           </label>
+          {p.settings.provider === 'cloud' && <CloudSettings s={p.settings} update={(x) => update({ cloudPreset: p.settings.cloudPreset ?? CLOUD_PRESETS[0].id, cloudUrl: p.settings.cloudUrl ?? CLOUD_PRESETS[0].url, cloudModel: p.settings.cloudModel ?? CLOUD_PRESETS[0].model, ...x })} />}
           {p.settings.provider === 'auto' && (
             <p className="muted">Ollama s'il est installé, sinon la carte graphique, sinon le processeur. Bascule automatiquement si la carte graphique plante.</p>
           )}
@@ -845,7 +849,16 @@ export function AIPanel(p: Props) {
           <button className="stop-btn" onClick={stop} title="Arrêter">⏹ Arrêter</button>
         </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <div className="error">
+          {error}
+          {p.settings.provider !== 'cloud' && (
+            <div><button className="link" onClick={() => { update({ provider: 'cloud', cloudPreset: p.settings.cloudPreset ?? CLOUD_PRESETS[0].id, cloudUrl: p.settings.cloudUrl ?? CLOUD_PRESETS[0].url, cloudModel: p.settings.cloudModel ?? CLOUD_PRESETS[0].model }); setShowSettings(true); setError(null); }}>
+              L'IA locale ne fonctionne pas sur cet appareil ? Utiliser l'IA en ligne (gratuite, rapide) →
+            </button></div>
+          )}
+        </div>
+      )}
 
       <div className="messages">
         {msgs.length === 0 && (

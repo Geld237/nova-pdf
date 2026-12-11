@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { translatePdfLayout } from '../pdf/layoutTranslate';
+import { makeTranslator, pool, type Translator } from '../ai/translate';
 import { get, set } from 'idb-keyval';
-import { AbortedError, chat, type AiSettings } from '../ai/llm';
+import { AbortedError, type AiSettings } from '../ai/llm';
 import type { PDFDocumentProxy } from '../pdf/engine';
 import { textToPdf, toDocx } from '../pdf/advanced';
 import { baseName, download } from '../pdf/tools';
@@ -44,28 +45,16 @@ export function TranslateView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const translatePage = async (i: number, acc: Record<number, string>) => {
+  const [engine, setEngine] = useState('');
+  const translatePage = async (i: number, acc: Record<number, string>, t: Translator) => {
     const src = texts[i]?.text ?? '';
     if (!src.trim()) return { ...acc, [i]: '' };
-    let out = '';
-    setTr((t) => ({ ...t, [i]: '…' }));
-    await chat(
-      ai,
-      [
-        { role: 'system', content: `Tu es un traducteur professionnel. Traduis fidèlement en ${lang}. Conserve les paragraphes, listes, chiffres et noms propres. Réponds uniquement par la traduction.` },
-        { role: 'user', content: src.slice(0, 6000) },
-      ],
-      (t) => {
-        out += t;
-        setTr((x) => ({ ...x, [i]: out }));
-      },
-      (txt) => setStatus(txt),
-      ctrl.current?.signal,
-      'Traduction',
-    );
-    const next = { ...acc, [i]: out.trim() };
-    await set(key, next).catch(() => {});
-    return next;
+    setTr((x) => ({ ...x, [i]: '…' }));
+    const out = await t.translate(src, ctrl.current?.signal, (partial) => setTr((x) => ({ ...x, [i]: partial })));
+    setTr((x) => ({ ...x, [i]: out }));
+    acc[i] = out;
+    await set(key, { ...acc }).catch(() => {});
+    return acc;
   };
 
   const runAll = async (from: number) => {
@@ -73,15 +62,20 @@ export function TranslateView({
     setError(null);
     stop.current = false;
     ctrl.current = new AbortController();
-    let acc = { ...tr };
+    const acc = { ...tr };
     try {
-      for (let i = from; i < texts.length; i++) {
-        if (stop.current) break;
-        if (acc[i] && acc[i] !== '…') continue;
-        setStatus(`Page ${i + 1} / ${texts.length}`);
-        scroller.current?.querySelector(`[data-tp="${i}"]`)?.scrollIntoView({ block: 'nearest' });
-        acc = await translatePage(i, acc);
-      }
+      const sample = texts.slice(from, from + 3).map((t) => t.text).join(' ');
+      const t = await makeTranslator(sample, lang, ai, setStatus);
+      setEngine(t.engine);
+      const todo = texts.map((x) => x.page).filter((i) => i >= from && !(acc[i] && acc[i] !== '…'));
+      let done = 0;
+      // plusieurs pages à la fois quand le moteur le permet (traducteur intégré, IA en ligne)
+      await pool(todo, t.parallel, async (i) => {
+        setStatus(`Page ${i + 1} / ${texts.length} · ${done} faite(s) · moteur : ${t.engine}`);
+        if (t.parallel === 1) scroller.current?.querySelector(`[data-tp="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+        await translatePage(i, acc, t);
+        done++;
+      }, () => stop.current);
     } catch (e) {
       if (e instanceof AbortedError) setTr((t) => Object.fromEntries(Object.entries(t).filter(([, v]) => v !== '…')));
       else setError((e as Error).message);
@@ -101,6 +95,7 @@ export function TranslateView({
         <select value={lang} onChange={(e) => setLang(e.target.value)} disabled={running}>
           {LANGS.map((l) => <option key={l}>{l}</option>)}
         </select>
+        {engine && <small className="muted" title="Le plus rapide disponible : traducteur intégré du navigateur, puis IA en ligne, puis IA locale">Moteur : {engine}</small>}
         {running ? (
           <button className="stop-btn" onClick={() => { stop.current = true; ctrl.current?.abort(); }}>⏹ Arrêter</button>
         ) : (
@@ -144,7 +139,7 @@ export function TranslateView({
               {tr[t.page] ? (
                 tr[t.page].split(/\n{1,}/).map((para, i) => <p key={i}>{para}</p>)
               ) : (
-                <button disabled={running} onClick={async () => { setRunning(true); try { await translatePage(t.page, tr); } catch (e) { setError((e as Error).message); } setRunning(false); }}>
+                <button disabled={running} onClick={async () => { setRunning(true); try { ctrl.current = new AbortController(); const tt = await makeTranslator(t.text, lang, ai, setStatus); setEngine(tt.engine); await translatePage(t.page, { ...tr }, tt); } catch (e) { setError((e as Error).message); } setRunning(false); }}>
                   Traduire cette page
                 </button>
               )}

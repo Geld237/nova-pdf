@@ -12,7 +12,7 @@ export interface ChatMessage {
 
 const VISION_RE = /llava|vision|-vl|vl:|moondream|gemma3|minicpm-v|bakllava|qwen2\.5vl|qwen2-vl|granite3\.2-vision|llama4/i;
 
-export type ProviderId = 'auto' | 'webllm' | 'cpu' | 'ollama';
+export type ProviderId = 'auto' | 'webllm' | 'cpu' | 'ollama' | 'cloud';
 
 export interface AiSettings {
   provider: ProviderId;
@@ -20,6 +20,105 @@ export interface AiSettings {
   cpuModel: string;
   ollamaUrl: string;
   ollamaModel: string;
+  /** IA en ligne (API compatible OpenAI) : choisie par l'utilisateur, avec sa propre clé */
+  cloudPreset?: string;
+  cloudUrl?: string;
+  cloudKey?: string;
+  cloudModel?: string;
+}
+
+export interface CloudPreset {
+  id: string;
+  label: string;
+  url: string;
+  model: string;
+  keyUrl: string;
+  note: string;
+  vision: boolean;
+}
+
+/** Services en ligne avec offre gratuite (clé personnelle, gratuite). */
+export const CLOUD_PRESETS: CloudPreset[] = [
+  { id: 'gemini', label: 'Google Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', keyUrl: 'https://aistudio.google.com/apikey', note: 'Gratuit avec un compte Google, très bon en français, lit les images.', vision: true },
+  { id: 'groq', label: 'Groq', url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', keyUrl: 'https://console.groq.com/keys', note: 'Gratuit, extrêmement rapide (idéal pour traduire).', vision: false },
+  { id: 'mistral', label: 'Mistral AI (France)', url: 'https://api.mistral.ai/v1', model: 'mistral-small-latest', keyUrl: 'https://console.mistral.ai/api-keys', note: 'Offre gratuite « Experiment », hébergé en Europe.', vision: true },
+  { id: 'openrouter', label: 'OpenRouter', url: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct:free', keyUrl: 'https://openrouter.ai/keys', note: 'Accès à de nombreux modèles, dont des gratuits (« :free »).', vision: false },
+  { id: 'custom', label: 'Autre (compatible OpenAI, LM Studio…)', url: 'http://localhost:1234/v1', model: '', keyUrl: '', note: 'Adresse de votre propre serveur.', vision: false },
+];
+
+export const cloudReady = (s: AiSettings) => s.provider === 'cloud' && !!s.cloudUrl && (!!s.cloudKey || s.cloudPreset === 'custom');
+
+async function cloudFetch(url: string, init: RequestInit) {
+  const { isTauri } = await import('../platform');
+  if (isTauri) {
+    const { fetch: tf } = await import('@tauri-apps/plugin-http');
+    return tf(url, init);
+  }
+  return fetch(url, init);
+}
+
+/** Modèles proposés par le service (liste /models). */
+export async function listCloudModels(s: AiSettings): Promise<string[]> {
+  const r = await cloudFetch(`${s.cloudUrl!.replace(/\/$/, '')}/models`, { headers: s.cloudKey ? { Authorization: `Bearer ${s.cloudKey}` } : {} });
+  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Clé API refusée.' : `Service injoignable (HTTP ${r.status}).`);
+  const j = (await r.json()) as { data?: { id: string }[] };
+  return (j.data ?? []).map((m) => m.id.replace(/^models\//, '')).filter((id) => !/embed|tts|audio|whisper|image-generation|imagen|veo|moderation|guard|live/i.test(id)).sort();
+}
+
+async function cloudChat(s: AiSettings, messages: ChatMessage[], onToken: (t: string) => void, signal?: AbortSignal): Promise<string> {
+  if (!s.cloudUrl) throw new Error('IA en ligne : choisissez un service dans ⚙.');
+  if (!s.cloudKey && s.cloudPreset !== 'custom') throw new Error('IA en ligne : collez votre clé API dans ⚙ (gratuite, lien « Obtenir une clé »).');
+  const body = {
+    model: s.cloudModel || CLOUD_PRESETS.find((p) => p.id === s.cloudPreset)?.model,
+    stream: true,
+    temperature: 0.3,
+    messages: messages.map((m) =>
+      m.images?.length
+        ? { role: m.role, content: [{ type: 'text', text: m.content }, ...m.images.map((b) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${b}` } }))] }
+        : { role: m.role, content: m.content },
+    ),
+  };
+  const r = await cloudFetch(`${s.cloudUrl.replace(/\/$/, '')}/chat/completions`, {
+    method: 'POST',
+    signal,
+    headers: { 'Content-Type': 'application/json', ...(s.cloudKey ? { Authorization: `Bearer ${s.cloudKey}` } : {}), 'HTTP-Referer': 'https://github.com/Geld237/nova-pdf', 'X-Title': 'Nova PDF' },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    if (r.status === 401 || r.status === 403) throw new Error('Clé API refusée : vérifiez-la dans ⚙.');
+    if (r.status === 429) throw new Error('Limite gratuite du service atteinte pour le moment : réessayez dans une minute ou choisissez un autre service dans ⚙.');
+    if (r.status === 404) throw new Error(`Modèle « ${body.model} » introuvable : choisissez-en un autre dans ⚙.`);
+    throw new Error(`Service en ligne : erreur ${r.status} ${t.slice(0, 160)}`);
+  }
+  engineLabel = `en ligne (${body.model})`;
+  let full = '';
+  const reader = r.body!.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (data === '[DONE]') return full;
+      try {
+        const t = (JSON.parse(data) as { choices?: { delta?: { content?: string } }[] }).choices?.[0]?.delta?.content ?? '';
+        if (t) {
+          full += t;
+          onToken(t);
+        }
+      } catch {
+        /* ligne incomplète */
+      }
+    }
+  }
+  return full;
 }
 
 /** Modèles pour le processeur (llama.cpp en WebAssembly) : fonctionnent sur tous les ordinateurs. */
@@ -380,10 +479,11 @@ async function chatInner(
   signal?: AbortSignal,
 ): Promise<string> {
   const provider = settings.provider ?? 'auto';
+  if (provider === 'cloud') return cloudChat(settings, messages, onToken, signal);
   if (messages.some((m) => m.images?.length)) {
     // questions sur une image : seul Ollama propose des modèles de vision locaux
     if (!(await ollamaReachable(settings.ollamaUrl)))
-      throw new Error("Les questions sur les images demandent un modèle de vision local via Ollama (ex. « ollama pull qwen2.5vl:3b » ou « llava »). Installez Ollama puis réessayez.");
+      throw new Error("Les questions sur les images demandent un modèle de vision local via Ollama (ex. « ollama pull qwen2.5vl:3b » ou « llava »). Installez Ollama, ou choisissez l'IA en ligne (Gemini, gratuite) dans ⚙.");
     return ollamaChat(settings, messages, onToken, signal, true);
   }
   if (provider === 'cpu') return cpuChat(settings, messages, onToken, onProgress, signal);

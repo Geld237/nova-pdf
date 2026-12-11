@@ -1188,3 +1188,11 @@ button.link.danger { color: var(--danger); }
 .kn.doc text { font-weight: 600; }
 .ext-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .ext-row small.error { flex-basis: 100%; }
+.code-connect { display: flex; flex-direction: column; gap: 8px; }
+.code-connect input { flex: 1; min-width: 0; font-size: 18px; letter-spacing: .12em; text-transform: uppercase; }
+.short-code { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; border-radius: 14px; background: var(--panel-2); }
+.big-code { font-size: 38px; font-weight: 700; letter-spacing: .18em; font-variant-numeric: tabular-nums; font-family: ui-monospace, Menlo, monospace; }
+.qr.small { width: 140px; }
+.manual-connect summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.cloud-settings { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: var(--panel-2); }
+.cloud-settings input, .cloud-settings select { width: 100%; }

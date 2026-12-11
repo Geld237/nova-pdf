@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { PDFDocumentProxy } from './engine';
 import { pageItems, toLines } from './convertPlus';
 import { chat, type AiSettings } from '../ai/llm';
+import { makeTranslator, pool, type Translator } from '../ai/translate';
 
 /* Traduction qui garde la mise en page : chaque bloc de texte (paragraphe, titre, cellule de tableau) est
    traduit puis réécrit à sa place exacte, sur un fond de la couleur d'origine ; images, dessins,
@@ -56,9 +57,17 @@ export function blocksOf(lines: ReturnType<typeof toLines>): TBlock[] {
 }
 
 /** Traduit les blocs d'une page en un seul appel (numérotés pour être remis à leur place). */
-async function translateBlocks(blocks: TBlock[], lang: string, ai: AiSettings, signal?: AbortSignal): Promise<string[]> {
+async function translateBlocks(blocks: TBlock[], lang: string, ai: AiSettings, tr: Translator, signal?: AbortSignal): Promise<string[]> {
   const res: string[] = blocks.map((b) => b.text);
-  // par paquets pour rester dans la mémoire des petits modèles
+  if (tr.engine === 'navigateur') {
+    // traducteur intégré : bloc par bloc, plusieurs à la fois (quasi instantané)
+    await pool(blocks.map((_, k) => k), 4, async (k) => {
+      if (/[\p{L}]{2}/u.test(blocks[k].text)) res[k] = await tr.translate(blocks[k].text, signal);
+    }, () => !!signal?.aborted);
+    return res;
+  }
+  // IA : par paquets numérotés (plusieurs paquets en parallèle avec l'IA en ligne)
+  const batches: number[][] = [];
   for (let i = 0; i < blocks.length; ) {
     let size = 0;
     const idx: number[] = [];
@@ -67,6 +76,9 @@ async function translateBlocks(blocks: TBlock[], lang: string, ai: AiSettings, s
       size += blocks[i].text.length;
       i++;
     }
+    batches.push(idx);
+  }
+  await pool(batches, tr.parallel, async (idx) => {
     const src = idx.map((k, j) => `[${j + 1}] ${blocks[k].text}`).join('\n');
     const out = await chat(ai, [
       { role: 'system', content: `Tu es traducteur professionnel. Traduis chaque segment numéroté en ${lang}. Garde EXACTEMENT la numérotation [n], un segment par ligne, mêmes chiffres, noms propres et ponctuation. Un segment qui ne se traduit pas (nombre, code) est recopié tel quel. Réponds uniquement par les segments traduits.` },
@@ -76,7 +88,7 @@ async function translateBlocks(blocks: TBlock[], lang: string, ai: AiSettings, s
       const j = +m[1] - 1;
       if (j >= 0 && j < idx.length && m[2].trim()) res[idx[j]] = m[2].trim().replace(/\s*\n\s*/g, ' ');
     }
-  }
+  }, () => !!signal?.aborted);
   return res;
 }
 
@@ -112,13 +124,15 @@ export async function translatePdfLayout(
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const enc = (f: typeof font, t: string) => [...t.replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[–—]/g, '-')].filter((ch) => { try { f.encodeText(ch); return true; } catch { return false; } }).join('');
   const pages = pdf.getPages();
+  const first = await pageItems(doc, 0);
+  const tr = await makeTranslator(first.items.map((it) => it.str).join(' '), lang, ai);
   for (let i = 0; i < doc.numPages; i++) {
     if (signal?.aborted) break;
     onProgress?.(i, doc.numPages);
     const { items } = await pageItems(doc, i);
     const blocks = blocksOf(toLines(items));
     if (!blocks.length) continue;
-    const tr = await translateBlocks(blocks, lang, ai, signal);
+    const tl = await translateBlocks(blocks, lang, ai, tr, signal);
     // rendu pour échantillonner la couleur de fond
     const pg = await doc.getPage(i + 1);
     const vp = pg.getViewport({ scale: 1.5 });
@@ -132,7 +146,7 @@ export async function translatePdfLayout(
     const H = box.height;
     blocks.forEach((b, k) => {
       const f = b.bold ? bold : font;
-      const text = enc(f, tr[k]);
+      const text = enc(f, tl[k]);
       if (!text.trim()) return;
       const [r, gg, bb] = bgColor(g, b, 1.5);
       page.drawRectangle({ x: box.x + b.x - 1, y: box.y + H - b.y - b.h - 1, width: b.w + 2, height: b.h + 2, color: rgb(r, gg, bb) });
