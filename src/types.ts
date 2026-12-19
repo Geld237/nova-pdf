@@ -76,6 +76,8 @@ export interface Annotation {
   original?: string; // texte d'origine remplacé
   /** instant d'un enregistrement audio pendant lequel l'annotation a été posée */
   audio?: { rec: string; t: number };
+  /** texte saisi avant le retour à la ligne automatique (pour le rouvrir tel quel) */
+  raw?: string;
   createdAt: number;
 }
 

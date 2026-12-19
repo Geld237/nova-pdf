@@ -54,6 +54,19 @@ export async function applyAnnotations(
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const fonts = new Map<string, PDFFont>([[StandardFonts.Helvetica, font]]);
   const fontFor = async (a: Annotation) => {
+    if (a.fontFamily?.startsWith('f:')) {
+      // police libre intégrée (sous-ensemble des caractères utilisés)
+      const k = `${a.fontFamily}-${a.bold ? 1 : 0}-${a.italic ? 1 : 0}`;
+      if (!fonts.has(k)) {
+        const [{ default: fontkit }, { bundledBytes }] = await Promise.all([import('@pdf-lib/fontkit'), import('../bundledFonts')]);
+        const b = await bundledBytes(a.fontFamily, !!a.bold, !!a.italic).catch(() => null);
+        if (b) {
+          pdf.registerFontkit(fontkit);
+          fonts.set(k, await pdf.embedFont(b, { subset: true }));
+        } else fonts.set(k, font);
+      }
+      return fonts.get(k)!;
+    }
     if (a.fontFamily?.startsWith('custom:')) {
       const id = a.fontFamily;
       if (!fonts.has(id)) {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ColorPicker } from './ColorPicker';
+import { BUNDLED_FONTS, bundledCss, isBundled } from '../bundledFonts';
 import { BUILTIN_STYLES, addFont, customCss, customFonts, deleteStyle, onFontsChange, saveStyle, savedStyles } from '../fonts';
 import { ui } from '../dialogs';
 
@@ -29,7 +30,7 @@ export const FONT_LABEL: Record<string, string> = {
   mono: 'Courier',
 };
 
-export const fontCss = (f: FontFam | undefined) => (f?.startsWith('custom:') ? customCss(f) : STD_CSS[f ?? 'sans'] ?? STD_CSS.sans);
+export const fontCss = (f: FontFam | undefined) => (f?.startsWith('custom:') ? customCss(f) : isBundled(f) ? bundledCss(f!) : STD_CSS[f ?? 'sans'] ?? STD_CSS.sans);
 /** compatibilité : FONT_CSS[x] */
 export const FONT_CSS = new Proxy({} as Record<string, string>, { get: (_t, k: string) => fontCss(k) });
 
@@ -99,10 +100,21 @@ export function TextStyleBar({ value: v, onChange, bgOptional = true }: Props) {
         title="Police"
         style={{ fontFamily: fontCss(v.fontFamily) }}
       >
-        {Object.keys(FONT_LABEL).map((f) => (
-          <option key={f} value={f} style={{ fontFamily: fontCss(f) }}>
-            {FONT_LABEL[f]}
-          </option>
+        <optgroup label="Standard (PDF)">
+          {Object.keys(FONT_LABEL).map((f) => (
+            <option key={f} value={f} style={{ fontFamily: fontCss(f) }}>
+              {FONT_LABEL[f]}
+            </option>
+          ))}
+        </optgroup>
+        {[...new Set(BUNDLED_FONTS.map((f) => f.group))].map((g) => (
+          <optgroup key={g} label={g}>
+            {BUNDLED_FONTS.filter((f) => f.group === g).map((f) => (
+              <option key={f.id} value={f.id} style={{ fontFamily: fontCss(f.id) }}>
+                {f.label}
+              </option>
+            ))}
+          </optgroup>
         ))}
         {customFonts().map((f) => (
           <option key={f.id} value={f.id} style={{ fontFamily: customCss(f.id) }}>

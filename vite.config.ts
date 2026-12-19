@@ -49,7 +49,7 @@ export default defineConfig({
         ],
       } as Record<string, unknown>,
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,mjs,wasm,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,mjs,wasm,woff2}', '**/*-latin-{400,700}-{normal,italic}-*.woff'],
         // Les moteurs d'IA (plusieurs Mo) ne sont téléchargés que si on utilise l'IA
         globIgnores: ['**/wllama-*.wasm', '**/lib-*.js'],
         runtimeCaching: [

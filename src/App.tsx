@@ -50,11 +50,9 @@ import { followState } from './components/SharePanel';
 import { allPeers, broadcast, classroom } from './classroom';
 import type { Peer } from './p2p';
 import { DefinePopover } from './components/DefinePopover';
-import { ParagraphEditor, paragraphAt } from './components/ParagraphEdit';
 import { inkToCanvas, nearbyInk, recognizeHandwriting } from './handwriting';
 import { HistoryPanel, labelNext, recordHistory } from './components/History';
 import { ZenOverlay, tickReading } from './components/Zen';
-import type { TBlock } from './pdf/layoutTranslate';
 import { AudioChip, audioStamp } from './components/AudioBar';
 import { fmtMs, playAt } from './audioNotes';
 import { identity, movePages, remapAnnotations, type LayoutItem } from './pageLayout';
@@ -89,7 +87,7 @@ type SideTab = 'pages' | 'outline' | 'search' | 'annotations' | 'notebook';
 
 const TOOLS: { id: ToolId; label: string; key?: string }[] = [
   { id: 'select', label: 'Sélection de texte', key: 'v' },
-  { id: 'edittext', label: 'Modifier le texte du PDF (cliquez sur une ligne)', key: 'k' },
+  { id: 'edittext', label: 'Modifier le texte du PDF (cliquez sur un paragraphe)', key: 'k' },
   { id: 'move', label: 'Déplacer / redimensionner une annotation', key: 'g' },
   { id: 'highlight', label: 'Surligner', key: 'h' },
   { id: 'underline', label: 'Souligner', key: 'u' },
@@ -1077,7 +1075,6 @@ export default function App() {
     }, 30000);
     return () => clearInterval(t);
   }, []);
-  const [paraEdit, setParaEdit] = useState<{ page: number; block: TBlock; family: string } | null>(null);
   const convertInk = async (seed: Annotation, mode: 'text' | 'latex') => {
     const d = docRef.current;
     if (!d) return;
@@ -1098,13 +1095,6 @@ export default function App() {
     } catch (e) {
       notify((e as Error).message);
     }
-  };
-  const editParagraph = async (pi: number, x: number, y: number) => {
-    const d = docRef.current;
-    if (!d) return;
-    const hit = await paragraphAt(d.pdf, pi, x, y);
-    if (hit) setParaEdit({ page: pi, ...hit });
-    else notify('Aucun paragraphe de texte à cet endroit (document scanné ? lancez l’OCR).');
   };
   // lecture éphémère : fermeture automatique à l'échéance
   useEffect(() => {
@@ -1453,7 +1443,7 @@ export default function App() {
         { header: 'Ajouter ici' },
         { label: 'Note', icon: 'note', action: () => window.dispatchEvent(new CustomEvent('nova:edit-at', { detail: { page: pi, x, y, kind: 'note' } })) },
         { label: 'Texte', icon: 'text', action: () => window.dispatchEvent(new CustomEvent('nova:edit-at', { detail: { page: pi, x, y, kind: 'text' } })) },
-        { label: 'Modifier ce paragraphe (le texte se réagence)', icon: 'edittext', action: () => editParagraph(pi, x, y) },
+        { label: 'Modifier ce paragraphe (le texte se réagence)', icon: 'edittext', action: () => { setTool('edittext'); setTimeout(() => window.dispatchEvent(new CustomEvent('nova:edit-paragraph', { detail: { page: pi, x, y } })), 80); } },
         { label: 'Coller (image ou texte)', icon: 'copy', shortcut: 'Ctrl+V', action: async () => pasteOnPage(await readClipboard()) },
         {
           label: 'Ma signature',
@@ -1701,7 +1691,7 @@ export default function App() {
       clickInput(i);
       return;
     }
-    if (t === 'edittext') notify('Cliquez sur une ligne du document pour la modifier. Entrée pour valider.');
+    if (t === 'edittext') notify('Cliquez sur un paragraphe pour le modifier (Alt + clic : une seule ligne). Le texte se réagence ; choisissez la police dans la barre. Entrée pour valider, Maj+Entrée pour un retour à la ligne.');
     if (t === 'stamp' && !opts.stamp) setOpts({ ...opts, stamp: makeStamp(STAMP_PRESETS[0].label, STAMP_PRESETS[0].color, opts.stampDate, opts.stampAuthor), stampSpec: STAMP_PRESETS[0] });
     setTool(t);
     if (t === 'highlight' && ['#e53935', '#3949ab', '#212121'].includes(opts.color)) setOpts({ ...opts, color: '#ffeb3b' });
@@ -2489,7 +2479,6 @@ export default function App() {
           }}
         />
       )}
-      {paraEdit && doc && <ParagraphEditor {...paraEdit} pageWidth={doc.sizes[paraEdit.page]?.w ?? 595} onApply={onAdd} onClose={() => setParaEdit(null)} />}
       {definePop && <DefinePopover {...definePop} goTo={goTo} explain={() => askAi('explain', definePop.term)} onClose={() => setDefinePop(null)} />}
       {dragOver && <div className="drop-overlay">Déposez vos PDF ici</div>}
       {toast && <div className="toast" role="status">{toast}</div>}

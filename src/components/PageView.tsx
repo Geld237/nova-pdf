@@ -514,7 +514,47 @@ function PageViewImpl(p: Props) {
   };
 
   /** Outil « Modifier le texte » : retrouve la ligne cliquée et ouvre l'éditeur à sa place. */
-  const blockAt = (x: number, y: number) => {
+  type Blk = { rect: Rect; text: string; font: string; size: number };
+  /** Paragraphe entier autour du point (lignes voisines alignées, même taille) ; Alt = une seule ligne. */
+  const blockAt = (x: number, y: number, lineOnly = false): Blk | null => {
+    const first = lineAt(x, y);
+    if (!first || lineOnly) return first;
+    const its = items.current;
+    const size = first.size;
+    const lines: Blk[] = [first];
+    const near = (l: Blk, dir: 1 | -1): Blk | null => {
+      const edge = dir === 1 ? l.rect.y + l.rect.h : l.rect.y;
+      const cand = its
+        .filter((it) => it.str.trim() && Math.abs(it.h / 1.1 - size) < size * 0.3)
+        .filter((it) => (dir === 1 ? it.y > edge - size * 0.3 && it.y - edge < size * 0.95 : edge - (it.y + it.h) > -size * 0.3 && edge - (it.y + it.h) < size * 0.95))
+        .filter((it) => it.x < first.rect.x + first.rect.w && it.x + it.w > first.rect.x - size * 3)
+        .sort((a, b) => (dir === 1 ? a.y - b.y : b.y - a.y))[0];
+      if (!cand) return null;
+      const ln = lineAt(cand.x + 1, cand.y + cand.h / 2);
+      if (!ln || lines.some((o) => Math.abs(o.rect.y - ln.rect.y) < size * 0.3)) return null;
+      // le paragraphe commence à la même marge (alinéa toléré)
+      return Math.abs(ln.rect.x - first.rect.x) < size * 3 ? ln : null;
+    };
+    for (let l = near(first, 1); l && lines.length < 60; l = near(l, 1)) {
+      lines.push(l);
+      if (/[.!?:]["»”]?$/.test(l.text) && l.rect.w < Math.max(...lines.map((o) => o.rect.w)) * 0.75) break; // dernière ligne courte
+    }
+    for (let l = near(first, -1); l && lines.length < 60; l = near(l, -1)) {
+      if (/[.!?:]["»”]?$/.test(l.text) && l.rect.w < first.rect.w * 0.75) break;
+      lines.unshift(l);
+    }
+    let text = '';
+    lines.forEach((l, i) => {
+      if (i && text.endsWith('-') && /^[a-zà-ÿ]/.test(l.text)) text = text.slice(0, -1) + l.text;
+      else text += (i ? ' ' : '') + l.text;
+    });
+    const x0 = Math.min(...lines.map((l) => l.rect.x));
+    const y0 = Math.min(...lines.map((l) => l.rect.y));
+    const x1 = Math.max(...lines.map((l) => l.rect.x + l.rect.w));
+    const y1 = Math.max(...lines.map((l) => l.rect.y + l.rect.h));
+    return { rect: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, text, font: first.font, size };
+  };
+  const lineAt = (x: number, y: number): Blk | null => {
     const its = items.current;
     const hit = its.find((it) => x >= it.x - 1 && x <= it.x + it.w + 1 && y >= it.y - 1 && y <= it.y + it.h + 1);
     if (!hit) return null;
@@ -566,16 +606,13 @@ function PageViewImpl(p: Props) {
     }
   };
 
-  const onEditClick = (e: React.MouseEvent) => {
-    if (p.tool !== 'edittext' || textEdit) return;
-    const [x, y] = toPage(e);
-    // retoucher un remplacement déjà fait
+  const startEditAt = (x: number, y: number, lineOnly = false) => {
     const prev = p.annotations.find((a) => a.kind === 'textedit' && a.rect && x >= a.rect.x && x <= a.rect.x + a.rect.w && y >= a.rect.y && y <= a.rect.y + a.rect.h);
     if (prev) {
-      setTextEdit({ rect: prev.rect!, text: prev.text ?? '', size: prev.fontSize ?? 12, family: prev.fontFamily ?? 'sans', bold: !!prev.bold, italic: !!prev.italic, underline: !!prev.underline, align: prev.align ?? 'left', color: prev.color, bg: prev.bg ?? '#ffffff', original: prev.original ?? '', replaceId: prev.id });
+      setTextEdit({ rect: prev.rect!, text: prev.raw ?? prev.text ?? '', size: prev.fontSize ?? 12, family: prev.fontFamily ?? 'sans', bold: !!prev.bold, italic: !!prev.italic, underline: !!prev.underline, align: prev.align ?? 'left', color: prev.color, bg: prev.bg ?? '#ffffff', original: prev.original ?? '', replaceId: prev.id });
       return;
     }
-    const blk = blockAt(x, y);
+    const blk = blockAt(x, y, lineOnly);
     if (!blk) return;
     const pad = 1.5;
     const rect = { x: blk.rect.x - pad, y: blk.rect.y - pad, w: blk.rect.w + pad * 2, h: blk.rect.h + pad * 2 };
@@ -584,17 +621,47 @@ function PageViewImpl(p: Props) {
     const { color, bg } = sampleColors(rect);
     setTextEdit({ rect, text: blk.text, original: blk.text, size: Math.round(blk.size * 10) / 10, family, bold: /bold|black|heavy|semibold/.test(f), color, bg });
   };
+  useEffect(() => {
+    const h = (e: Event) => {
+      const d = (e as CustomEvent).detail as { page: number; x: number; y: number };
+      if (d.page === p.pageIndex) startEditAt(d.x, d.y);
+    };
+    window.addEventListener('nova:edit-paragraph', h);
+    return () => window.removeEventListener('nova:edit-paragraph', h);
+  });
+  const onEditClick = (e: React.MouseEvent) => {
+    if (p.tool !== 'edittext' || textEdit) return;
+    const [x, y] = toPage(e);
+    startEditAt(x, y, e.altKey);
+  };
+
 
   const commitTextEdit = () => {
     if (!textEdit) return;
     if (textEdit.text !== textEdit.original || textEdit.replaceId) {
-      const lines = textEdit.text.split('\n').length;
+      // le paragraphe se réagence dans la largeur d'origine
+      const g = document.createElement('canvas').getContext('2d')!;
+      g.font = `${textEdit.italic ? 'italic ' : ''}${textEdit.bold ? 'bold ' : ''}${textEdit.size}px ${FONT_CSS[textEdit.family]}`;
+      const width = Math.max(20, textEdit.rect.w - 3);
+      const wrapped: string[] = [];
+      for (const para of textEdit.text.split('\n')) {
+        let cur = '';
+        for (const w of para.split(/\s+/).filter(Boolean)) {
+          const t = cur ? `${cur} ${w}` : w;
+          if (g.measureText(t).width > width && cur) {
+            wrapped.push(cur);
+            cur = w;
+          } else cur = t;
+        }
+        wrapped.push(cur);
+      }
       const ann: Annotation = {
         ...base(),
         id: textEdit.replaceId ?? base().id,
         kind: 'textedit',
-        rect: { ...textEdit.rect, h: Math.max(textEdit.rect.h, textEdit.size * 1.25 * lines) },
-        text: textEdit.text,
+        rect: { ...textEdit.rect, h: Math.max(textEdit.rect.h, textEdit.size * 1.2 * wrapped.length + 3) },
+        text: wrapped.join('\n'),
+        raw: textEdit.text,
         original: textEdit.original,
         fontSize: textEdit.size,
         fontFamily: textEdit.family,

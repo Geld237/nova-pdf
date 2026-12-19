@@ -35,6 +35,9 @@ Modification d'un paragraphe entier avec réagencement du texte ; écriture manu
 ## v1.4 — disponible ✅
 IA en ligne au choix (clé gratuite Google Gemini, Groq, Mistral, OpenRouter ou serveur compatible OpenAI) quand l'IA locale ne fonctionne pas sur l'appareil, y compris pour les images ; traduction rapide (traducteur intégré du navigateur, IA en ligne en parallèle) ; connexion entre appareils par un code de 6 caractères (Wi-Fi ou données mobiles), relais TURN facultatif.
 
+## v1.5 — disponible ✅
+Modification du texte par paragraphe entier (Alt + clic pour une seule ligne), avec réagencement automatique dans la largeur d'origine ; 20 polices libres intégrées (Roboto, Open Sans, Lato, Montserrat, Merriweather, Lora, Playfair, Garamond, Roboto Mono, Caveat, OpenDyslexic…), affichées et intégrées au PDF, hors ligne.
+
 ## Prochaines idées 💡
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne
