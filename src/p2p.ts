@@ -189,22 +189,112 @@ export const setSessionPeer = (p: Peer | null) => {
 };
 
 /* ----- Connexion par code court (6 caractères) ----------------------------------
-   Les deux appareils échangent l'invitation et la réponse WebRTC par un relais public de messages
-   (ntfy.sh, sans compte). Seule la poignée de main passe par ce relais ; les documents passent ensuite
-   directement d'un appareil à l'autre, chiffrés (DTLS). Plus besoin de scanner deux QR codes. */
+   Seule la poignée de main (invitation / réponse WebRTC) passe par un service public gratuit, sans compte ;
+   les documents passent ensuite directement d'un appareil à l'autre, chiffrés (DTLS).
+   1. Courtier PeerJS (WebSocket, conçu pour cela) ;
+   2. en secours, relais de messages ntfy.sh (messages découpés en petits morceaux).
+   La première lettre du code dit quel service l'appareil qui l'a créé utilise. */
 
-/** Relais de messages (modifiable : localStorage « nova:relay », pour un relais ntfy auto-hébergé). */
-export const RELAY = (() => {
+const setting = (k: string, d: string) => {
   try {
-    return localStorage.getItem('nova:relay') || 'https://ntfy.sh';
+    return localStorage.getItem(k) || d;
   } catch {
-    return 'https://ntfy.sh';
+    return d;
   }
-})();
-const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-export const newShortCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => ALPHA[b % ALPHA.length]).join('');
-const topic = (code: string) => `novapdf-v1-${code.toUpperCase().replace(/[^A-Z0-9]/g, '')}`;
+};
+/** Courtier PeerJS (modifiable : « nova:broker », ex. wss://mon-serveur/peerjs). */
+export const BROKER = setting('nova:broker', 'wss://0.peerjs.com:443/peerjs');
+/** Relais ntfy (modifiable : « nova:relay »). */
+export const RELAY = setting('nova:relay', 'https://ntfy.sh');
 
+const PEER_FIRST = 'ABCDEFGHJKM';
+const RELAY_FIRST = 'NPQRSTUVWXYZ';
+const REST = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const rnd = (alpha: string, n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => alpha[b % alpha.length]).join('');
+export const newShortCode = (via: 'broker' | 'relay' = 'broker') => rnd(via === 'broker' ? PEER_FIRST : RELAY_FIRST, 1) + rnd(REST, 5);
+export const normCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/* --- courtier PeerJS (protocole minimal : OPEN, OFFER, ANSWER, HEARTBEAT) --- */
+class Broker {
+  ws!: WebSocket;
+  private hb?: number;
+  private handlers = new Set<(m: { type: string; src?: string; payload?: { nova?: string } }) => void>();
+  readonly id: string;
+  constructor(id: string) {
+    this.id = id;
+  }
+  open(timeoutMs = 7000): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const token = rnd('abcdefghijklmnopqrstuvwxyz0123456789', 12);
+      const url = `${BROKER}?key=peerjs&id=${encodeURIComponent(this.id)}&token=${token}&version=1.5.4`;
+      let done = false;
+      const fail = (e: string) => {
+        if (done) return;
+        done = true;
+        this.close();
+        reject(new Error(e));
+      };
+      const t = setTimeout(() => fail('Courtier injoignable.'), timeoutMs);
+      try {
+        this.ws = new WebSocket(url);
+      } catch {
+        return fail('Courtier injoignable.');
+      }
+      this.ws.onmessage = (e) => {
+        const m = JSON.parse(String(e.data));
+        if (m.type === 'OPEN' && !done) {
+          done = true;
+          clearTimeout(t);
+          this.hb = window.setInterval(() => this.ws.readyState === 1 && this.ws.send(JSON.stringify({ type: 'HEARTBEAT' })), 5000);
+          resolve();
+        } else if (m.type === 'ID-TAKEN') fail('ID-TAKEN');
+        else if (m.type === 'ERROR') fail(m.payload?.msg ?? 'Erreur du courtier.');
+        else this.handlers.forEach((h) => h(m));
+      };
+      this.ws.onerror = () => fail('Courtier injoignable.');
+      this.ws.onclose = () => fail('Courtier fermé.');
+    });
+  }
+  send(type: 'OFFER' | 'ANSWER', dst: string, nova: string) {
+    this.ws.send(JSON.stringify({ type, dst, payload: { nova, type: 'data', connectionId: 'nova' } }));
+  }
+  wait(type: string, signal: AbortSignal, timeoutMs: number): Promise<{ src: string; nova: string }> {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => {
+        off();
+        reject(new Error('Délai dépassé : le code a expiré, recommencez.'));
+      }, timeoutMs);
+      const h = (m: { type: string; src?: string; payload?: { nova?: string } }) => {
+        if (m.type === type && m.payload?.nova) {
+          off();
+          resolve({ src: m.src ?? '', nova: m.payload.nova });
+        }
+      };
+      const off = () => {
+        clearTimeout(t);
+        this.handlers.delete(h);
+        signal.removeEventListener('abort', ab);
+      };
+      const ab = () => {
+        off();
+        reject(new Error('Annulé.'));
+      };
+      signal.addEventListener('abort', ab);
+      this.handlers.add(h);
+    });
+  }
+  close() {
+    clearInterval(this.hb);
+    try {
+      this.ws?.close();
+    } catch {
+      /* déjà fermé */
+    }
+  }
+}
+
+/* --- relais ntfy (secours) --- */
+const topic = (code: string) => `novapdf-v2-${normCode(code)}`;
 async function relayFetch(url: string, init?: RequestInit) {
   const { isTauri } = await import('./platform');
   if (isTauri) {
@@ -213,43 +303,92 @@ async function relayFetch(url: string, init?: RequestInit) {
   }
   return fetch(url, init);
 }
-
-async function relayPost(code: string, msg: string) {
-  const r = await relayFetch(`${RELAY}/${topic(code)}`, { method: 'POST', body: msg, headers: { 'Content-Type': 'text/plain' } });
-  if (!r.ok) throw new Error(`Relais indisponible (HTTP ${r.status}).`);
+/** Publie un message en morceaux de 3 000 caractères (les gros messages sont refusés par le relais). */
+async function relayPost(code: string, kind: 'o' | 'a', msg: string) {
+  const id = rnd(REST, 4);
+  const parts = msg.match(/[\s\S]{1,3000}/g) ?? [''];
+  for (let i = 0; i < parts.length; i++) {
+    const r = await relayFetch(`${RELAY}/${topic(code)}`, { method: 'POST', body: `${kind}|${id}|${i}|${parts.length}|${parts[i]}` });
+    if (!r.ok) throw new Error(`Relais indisponible (HTTP ${r.status}).`);
+  }
 }
-
-/** Attend un message commençant par `prefix` sur le canal du code (sondage toutes les 1,5 s). */
-async function relayWait(code: string, prefix: string, signal: AbortSignal, timeoutMs = 10 * 60000): Promise<string> {
+async function relayWait(code: string, kind: 'o' | 'a', signal: AbortSignal, timeoutMs: number): Promise<string> {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
     if (signal.aborted) throw new Error('Annulé.');
     try {
       const r = await relayFetch(`${RELAY}/${topic(code)}/json?poll=1&since=15m`);
       if (r.ok) {
-        const lines = (await r.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l) as { event: string; message?: string });
-        const hit = lines.filter((l) => l.event === 'message' && l.message?.startsWith(prefix)).pop();
-        if (hit) return hit.message!.slice(prefix.length);
+        const groups = new Map<string, { n: number; parts: string[] }>();
+        for (const l of (await r.text()).split('\n').filter(Boolean)) {
+          const m = (JSON.parse(l) as { event: string; message?: string }).message;
+          const x = m?.match(/^([oa])\|(\w+)\|(\d+)\|(\d+)\|([\s\S]*)$/);
+          if (!x || x[1] !== kind) continue;
+          const g = groups.get(x[2]) ?? { n: +x[4], parts: [] };
+          g.parts[+x[3]] = x[5];
+          groups.set(x[2], g);
+        }
+        const full = [...groups.values()].reverse().find((g) => g.parts.filter((p) => p != null).length === g.n);
+        if (full) return full.parts.join('');
       }
     } catch {
-      /* réseau momentanément indisponible : on réessaie */
+      /* réseau momentanément indisponible */
     }
     await new Promise((r) => setTimeout(r, 1500));
   }
   throw new Error('Délai dépassé : le code a expiré, recommencez.');
 }
 
-/** Appareil A : publie l'invitation et attend la réponse. */
-export async function hostByCode(peer: Peer, code: string, signal: AbortSignal) {
+/** Appareil A : crée un code et attend l'autre appareil. `onCode` reçoit le code dès qu'il est prêt. */
+export async function hostByCode(peer: Peer, onCode: (code: string) => void, signal: AbortSignal) {
+  // 1. courtier PeerJS : l'autre appareil envoie l'invitation, on répond
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code = newShortCode('broker');
+    const b = new Broker(`novapdf-${code}`);
+    try {
+      await b.open();
+    } catch (e) {
+      if ((e as Error).message === 'ID-TAKEN') continue;
+      break; // courtier injoignable → relais de secours
+    }
+    onCode(code);
+    try {
+      const { src, nova } = await b.wait('OFFER', signal, 10 * 60000);
+      b.send('ANSWER', src, await peer.acceptOffer(nova));
+      setTimeout(() => b.close(), 15000);
+      return;
+    } catch (e) {
+      b.close();
+      throw e;
+    }
+  }
+  // 2. relais ntfy
+  const code = newShortCode('relay');
   const offer = await peer.createOffer();
-  await relayPost(code, `o:${offer}`);
-  const answer = await relayWait(code, 'a:', signal);
-  await peer.acceptAnswer(answer);
+  await relayPost(code, 'o', offer);
+  onCode(code);
+  await peer.acceptAnswer(await relayWait(code, 'a', signal, 10 * 60000));
 }
 
-/** Appareil B : lit l'invitation du code et publie la réponse. */
-export async function joinByCode(peer: Peer, code: string, signal: AbortSignal) {
-  const offer = await relayWait(code, 'o:', signal, 60000);
-  const answer = await peer.acceptOffer(offer);
-  await relayPost(code, `a:${answer}`);
+/** Appareil B : rejoint l'appareil qui a affiché le code. */
+export async function joinByCode(peer: Peer, raw: string, signal: AbortSignal) {
+  const code = normCode(raw);
+  if (RELAY_FIRST.includes(code[0])) {
+    const offer = await relayWait(code, 'o', signal, 60000);
+    await relayPost(code, 'a', await peer.acceptOffer(offer));
+    return;
+  }
+  const b = new Broker(`novapdf-g-${rnd(REST, 10)}`);
+  await b.open().catch(() => {
+    throw new Error("Impossible de joindre le service de connexion : vérifiez l'accès à Internet.");
+  });
+  try {
+    b.send('OFFER', `novapdf-${code}`, await peer.createOffer());
+    const { nova } = await b.wait('ANSWER', signal, 30000).catch(() => {
+      throw new Error("Aucun appareil n'attend ce code : vérifiez-le, ou créez-en un nouveau.");
+    });
+    await peer.acceptAnswer(nova);
+  } finally {
+    setTimeout(() => b.close(), 15000);
+  }
 }

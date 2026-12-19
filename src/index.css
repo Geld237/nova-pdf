@@ -1196,3 +1196,10 @@ button.link.danger { color: var(--danger); }
 .manual-connect summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .cloud-settings { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: var(--panel-2); }
 .cloud-settings input, .cloud-settings select { width: 100%; }
+.connected-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--ok) 12%, var(--panel)); font-size: 13px; }
+.connected-card .link { align-self: flex-start; }
+.share-sec { border-top: 1px solid var(--border); padding: 10px 0 2px; }
+.share-sec > summary { cursor: pointer; font-weight: 600; list-style-position: inside; }
+.share-sec[open] > summary { margin-bottom: 8px; }
+.share-send { display: flex; flex-direction: column; gap: 8px; }
+.code-connect input::placeholder { letter-spacing: normal; text-transform: none; font-size: 14px; }

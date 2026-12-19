@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Peer, hostByCode, joinByCode, newShortCode, session, setSessionPeer, type Msg } from '../p2p';
+import { Peer, hostByCode, joinByCode, session, setSessionPeer, type Msg } from '../p2p';
 import { handleSyncMessage, sendManifest } from '../sync';
 import { listSigRequests, markSigRequest, signRequests, type SigRequest } from '../pdf/sigreq';
 import { baseName } from '../pdf/tools';
@@ -18,10 +18,8 @@ interface Props {
   pickSignature: () => Promise<string | null>;
 }
 
-type Tab = 'connect' | 'sync' | 'review' | 'sign' | 'class' | 'ephemeral' | 'remote';
 
 export function SharePanel(p: Props) {
-  const [tab, setTab] = useState<Tab>('connect');
   const [, force] = useState(0);
   useEffect(() => {
     let offMsg: (() => void) | undefined;
@@ -43,142 +41,74 @@ export function SharePanel(p: Props) {
     <div className="panel share-panel">
       <header className="panel-head">
         <h2>Partager</h2>
-        {connected && <small className="ok-badge">● connecté{session.peer?.remoteName ? ` à ${session.peer.remoteName}` : ''}</small>}
+        {connected && <small className="ok-badge">● {session.peer?.remoteName || 'appareil connecté'}</small>}
       </header>
-      <div className="seg wrap">
-        <button className={tab === 'connect' ? 'active' : ''} onClick={() => setTab('connect')}>Connexion</button>
-        <button className={tab === 'sync' ? 'active' : ''} onClick={() => setTab('sync')}>Synchroniser</button>
-        <button className={tab === 'review' ? 'active' : ''} onClick={() => setTab('review')}>Relire ensemble</button>
-        <button className={tab === 'sign' ? 'active' : ''} onClick={() => setTab('sign')}>Signatures</button>
-        <button className={tab === 'class' ? 'active' : ''} onClick={() => setTab('class')}>Classe</button>
-        <button className={tab === 'ephemeral' ? 'active' : ''} onClick={() => setTab('ephemeral')}>Éphémère</button>
-        <button className={tab === 'remote' ? 'active' : ''} onClick={() => setTab('remote')}>Télécommande</button>
-      </div>
-      {tab === 'connect' && <Connect ctx={p.ctx} annotations={p.annotations} onConnected={() => setTab('sync')} />}
-      {tab === 'sync' && (connected ? <Sync /> : <NeedConnection go={() => setTab('connect')} />)}
-      {tab === 'review' && (connected ? <Review ctx={p.ctx} annotations={p.annotations} /> : <NeedConnection go={() => setTab('connect')} />)}
-      {tab === 'sign' && <Sign {...p} connected={connected} />}
-      {tab === 'class' && <Classroom ctx={p.ctx} annotations={p.annotations} />}
-      {tab === 'ephemeral' && (connected ? <Ephemeral ctx={p.ctx} /> : <NeedConnection go={() => setTab('connect')} />)}
-      {tab === 'remote' && (connected ? <Remote /> : <NeedConnection go={() => setTab('connect')} />)}
+      {!connected ? (
+        <Connect />
+      ) : (
+        <>
+          <div className="connected-card">
+            <span>✓ Relié à <b>{session.peer?.remoteName || 'l’autre appareil'}</b> — liaison directe et chiffrée.</span>
+            <button className="link" onClick={() => setSessionPeer(null)}>Se déconnecter</button>
+          </div>
+          <SendDoc ctx={p.ctx} annotations={p.annotations} />
+          <details className="share-sec">
+            <summary>Synchroniser la bibliothèque</summary>
+            <Sync />
+          </details>
+          <details className="share-sec">
+            <summary>Télécommande (piloter l'autre écran)</summary>
+            <Remote />
+          </details>
+        </>
+      )}
+      <details className="share-sec">
+        <summary>Plusieurs participants (classe, réunion)</summary>
+        <Classroom ctx={p.ctx} annotations={p.annotations} />
+      </details>
+      <details className="share-sec">
+        <summary>Demander une signature</summary>
+        <Sign {...p} connected={connected} />
+      </details>
     </div>
   );
 }
 
-function NeedConnection({ go }: { go: () => void }) {
+/** Envoyer le document ouvert à l'appareil relié : continuer, relire ensemble, ou montrer en lecture seule. */
+function SendDoc({ ctx, annotations }: { ctx: DocCtx | null; annotations: Annotation[] }) {
+  const [mode, setMode] = useState<'continue' | 'review' | 'ephemeral'>('continue');
+  if (!ctx) return <p className="empty">Ouvrez un document pour l'envoyer à l'autre appareil.</p>;
   return (
-    <p className="empty">
-      Connectez d'abord l'autre appareil. <button className="link" onClick={go}>Se connecter</button>
-    </p>
+    <section className="share-send">
+      <h3 className="group">Envoyer « {ctx.name} »</h3>
+      <div className="seg wrap">
+        <button className={mode === 'continue' ? 'active' : ''} onClick={() => setMode('continue')}>Continuer là-bas</button>
+        <button className={mode === 'review' ? 'active' : ''} onClick={() => setMode('review')}>Relire ensemble</button>
+        <button className={mode === 'ephemeral' ? 'active' : ''} onClick={() => setMode('ephemeral')}>Lecture seule</button>
+      </div>
+      {mode === 'continue' && <Continuity ctx={ctx} annotations={annotations} />}
+      {mode === 'review' && <Review ctx={ctx} annotations={annotations} />}
+      {mode === 'ephemeral' && <Ephemeral ctx={ctx} />}
+    </section>
   );
 }
 
 /* ----- Connexion par QR code ------------------------------------------------- */
 
-function Connect({ ctx, annotations, onConnected }: { ctx: DocCtx | null; annotations: Annotation[]; onConnected: () => void }) {
-  const [role, setRole] = useState<'host' | 'guest' | null>(null);
-  const [code, setCode] = useState('');
-  const [qr, setQr] = useState('');
-  const [input, setInput] = useState('');
-  const [state, setState] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [scan, setScan] = useState(false);
-  const [stun, setStun] = useState(true);
-
-  const show = async (c: string) => {
-    setCode(c);
-    setQr(await QRCode.toDataURL(c, { errorCorrectionLevel: 'L', margin: 1, width: 300 }));
-  };
-
+function Connect() {
   const wire = (peer: Peer) => {
-    peer.onState((s) => {
-      setState(s);
-      if (s === 'open') {
+    peer.onState((st) => {
+      if (st === 'open') {
         peer.send({ type: 'hello', name: `${loadProfile().prenom || 'Appareil'} (${platformName()})` });
         setSessionPeer(peer);
-        onConnected();
       }
-      if (s === 'failed' || s === 'closed') session.listeners.forEach((l) => l());
+      if (st === 'failed' || st === 'closed') session.listeners.forEach((l) => l());
     });
   };
-
-  const host = async () => {
-    setError(null);
-    setRole('host');
-    const peer = new Peer(stun);
-    wire(peer);
-    (window as unknown as { __novaPending?: Peer }).__novaPending = peer;
-    setState('Préparation…');
-    await show(await peer.createOffer());
-    setState('En attente de la réponse');
-  };
-
-  const submit = async (value: string) => {
-    setError(null);
-    setScan(false);
-    try {
-      if (role === 'host') {
-        await (window as unknown as { __novaPending: Peer }).__novaPending.acceptAnswer(value);
-        setState('Connexion…');
-      } else {
-        const peer = new Peer(stun);
-        wire(peer);
-        setState('Préparation de la réponse…');
-        await show(await peer.acceptOffer(value));
-        setState('Montrez ce code au premier appareil');
-      }
-    } catch (e) {
-      setError(`Code invalide : ${(e as Error).message}`);
-    }
-  };
-
-  if (session.peer?.open)
-    return (
-      <div className="col">
-        <p>✓ Connecté{session.peer.remoteName ? ` à ${session.peer.remoteName}` : ''}. Les données passent directement d'un appareil à l'autre, chiffrées.</p>
-        <Continuity ctx={ctx} annotations={annotations} />
-        <button onClick={() => setSessionPeer(null)}>Se déconnecter</button>
-      </div>
-    );
-
   return (
     <div className="col">
       <CodeConnect wire={wire} />
       <TurnSettings />
-      <details className="manual-connect">
-        <summary>Sans Internet (même Wi-Fi) : échange de deux QR codes</summary>
-      <p className="muted">L'un affiche un code, l'autre le scanne, puis inversement. Les deux appareils doivent être sur le même réseau.</p>
-      {!role && (
-        <>
-          <button className="primary" onClick={host}>1. Inviter un appareil (afficher un code)</button>
-          <button onClick={() => setRole('guest')}>2. Rejoindre (scanner le code de l'autre)</button>
-          <label className="check">
-            <input type="checkbox" checked={stun} onChange={(e) => setStun(e.target.checked)} /> Autoriser la connexion par Internet (sinon : même réseau Wi-Fi uniquement)
-          </label>
-        </>
-      )}
-      {qr && (
-        <div className="qr-box">
-          <img src={qr} alt="Code de connexion" />
-          <textarea className="code-text" readOnly rows={2} value={code} onFocus={(e) => e.target.select()} />
-          <div className="row">
-            <button onClick={() => navigator.clipboard?.writeText(code)}>Copier le code</button>
-            {'share' in navigator && <button onClick={() => navigator.share({ text: code }).catch(() => {})}>Partager…</button>}
-          </div>
-        </div>
-      )}
-      {role && (role === 'guest' ? !qr : !!qr) && (
-        <>
-          <b>{role === 'host' ? "Scannez le code de réponse de l'autre appareil :" : "Scannez le code d'invitation :"}</b>
-          {scan ? <QrScanner onCode={submit} onCancel={() => setScan(false)} /> : <button onClick={() => setScan(true)}>📷 Scanner avec la caméra</button>}
-          <textarea rows={3} placeholder="…ou collez le code ici (NOVA1.…)" value={input} onChange={(e) => setInput(e.target.value)} />
-          <button disabled={!input.trim()} onClick={() => submit(input)}>Valider le code</button>
-        </>
-      )}
-      {state && <p className="muted">État : {state}</p>}
-      {error && <p className="error">{error}</p>}
-      {role && <button className="link" onClick={() => { setRole(null); setQr(''); setCode(''); setInput(''); setState(''); }}>Recommencer</button>}
-      </details>
     </div>
   );
 }
@@ -208,7 +138,7 @@ function TurnSettings() {
 }
 
 /** Connexion simple : un code de 6 caractères à taper (ou un petit QR à scanner) sur l'autre appareil. */
-function CodeConnect({ wire, onPeer, label }: { wire?: (p: Peer) => void; onPeer?: (p: Peer) => void; label?: string }) {
+function CodeConnect({ wire, onPeer, label, hostOnly }: { wire?: (p: Peer) => void; onPeer?: (p: Peer) => void; label?: string; hostOnly?: boolean }) {
   const [code, setCode] = useState('');
   const [qr, setQr] = useState('');
   const [input, setInput] = useState('');
@@ -221,19 +151,30 @@ function CodeConnect({ wire, onPeer, label }: { wire?: (p: Peer) => void; onPeer
     setErr('');
     ctrl.current?.abort();
     ctrl.current = new AbortController();
-    const c = newShortCode();
-    setCode(c);
-    setQr(await QRCode.toDataURL(`NOVA-CODE:${c}`, { errorCorrectionLevel: 'M', margin: 1, width: 180 }));
+    setCode('…');
+    setState('Création du code…');
     const peer = new Peer(true);
     wire?.(peer);
-    peer.onState((st) => st === 'open' && (onPeer?.(peer), setState('Connecté ✓')));
-    setState("En attente de l'autre appareil…");
+    peer.onState((st) => {
+      if (st === 'open') {
+        onPeer?.(peer);
+        setState('Connecté ✓');
+      } else if (st === 'failed') {
+        setState('');
+        setErr('La liaison directe a échoué : un des réseaux la bloque (4G, Wi-Fi d’entreprise). Essayez avec les deux appareils sur le même Wi-Fi, ou ajoutez un relais TURN ci-dessous.');
+      }
+    });
     try {
-      await hostByCode(peer, c, ctrl.current.signal);
+      await hostByCode(peer, async (c) => {
+        setCode(c);
+        setState("En attente de l'autre appareil…");
+        setQr(await QRCode.toDataURL(`NOVA-CODE:${c}`, { errorCorrectionLevel: 'M', margin: 1, width: 180 }));
+      }, ctrl.current.signal);
       setState('Connexion…');
     } catch (e) {
       setErr((e as Error).message);
       setState('');
+      setCode('');
     }
   };
   const join = async (raw: string) => {
@@ -245,7 +186,15 @@ function CodeConnect({ wire, onPeer, label }: { wire?: (p: Peer) => void; onPeer
     ctrl.current = new AbortController();
     const peer = new Peer(true);
     wire?.(peer);
-    peer.onState((st) => st === 'open' && (onPeer?.(peer), setState('Connecté ✓')));
+    peer.onState((st) => {
+      if (st === 'open') {
+        onPeer?.(peer);
+        setState('Connecté ✓');
+      } else if (st === 'failed') {
+        setState('');
+        setErr('La liaison directe a échoué : un des réseaux la bloque (4G, Wi-Fi d’entreprise). Essayez avec les deux appareils sur le même Wi-Fi, ou ajoutez un relais TURN ci-dessous.');
+      }
+    });
     setState('Recherche de l’invitation…');
     try {
       await joinByCode(peer, c, ctrl.current.signal);
@@ -267,9 +216,9 @@ function CodeConnect({ wire, onPeer, label }: { wire?: (p: Peer) => void; onPeer
           <small className="muted">Sur l'autre appareil : Partager → Connexion → tapez ce code.</small>
         </div>
       )}
-      {!code && (
+      {!code && !hostOnly && (
         <div className="row">
-          <input aria-label="Code reçu" placeholder="Code reçu (ex. K7P 2QX)" value={input} maxLength={8} onChange={(e) => setInput(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && join(input.replace(/\s/g, ''))} />
+          <input aria-label="Code reçu" placeholder="Code reçu" value={input} maxLength={8} onChange={(e) => setInput(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && join(input.replace(/\s/g, ''))} />
           <button disabled={input.replace(/\s/g, '').length < 6} onClick={() => join(input.replace(/\s/g, ''))}>Rejoindre</button>
           <button title="Scanner le QR du code" onClick={() => setScan(true)}>📷</button>
         </div>
@@ -387,6 +336,7 @@ function Classroom({ ctx, annotations }: { ctx: DocCtx | null; annotations: Anno
       <p><b>{students.length}</b> élève(s) connecté(s){students.length ? ` : ${students.map((x) => x.remoteName || 'élève').join(', ')}` : ''}</p>
       <CodeConnect
         key={inviting}
+        hostOnly
         label="Invitation d'un élève : un nouveau code à chaque élève."
         onPeer={(peer) => {
           peer.send({ type: 'hello', name: `${loadProfile().prenom || 'Enseignant'} (${platformName()})` });
@@ -521,7 +471,7 @@ function Review({ ctx, annotations }: { ctx: DocCtx | null; annotations: Annotat
       if (m.type === 'chat') setChat((c) => [...c, { from: String(m.from), text: String(m.text) }]);
     });
   }, []);
-  const me = loadProfile().prenom || 'Moi';
+  const me = loadProfile().prenom || platformName();
   return (
     <div className="col">
       <p className="muted">
@@ -637,7 +587,6 @@ function Sign({ ctx, onSignatureFieldTool, pickSignature, connected }: Props & {
         </div>
       )}
 
-      <h3 className="group">Demander une signature</h3>
       <label>Signataire <input value={signer} onChange={(e) => setSigner(e.target.value)} placeholder="ex. Marie Dupont" /></label>
       <button disabled={!signer.trim()} onClick={() => onSignatureFieldTool(signer.trim())}>
         1. Dessiner l'emplacement de sa signature sur la page
