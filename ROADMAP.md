@@ -38,6 +38,9 @@ IA en ligne au choix (clé gratuite Google Gemini, Groq, Mistral, OpenRouter ou 
 ## v1.5 — disponible ✅
 Modification du texte par paragraphe entier (Alt + clic pour une seule ligne), avec réagencement automatique dans la largeur d'origine ; 20 polices libres intégrées (Roboto, Open Sans, Lato, Montserrat, Merriweather, Lora, Playfair, Garamond, Roboto Mono, Caveat, OpenDyslexic…), affichées et intégrées au PDF, hors ligne.
 
+## v1.6 — disponible ✅
+Section Partager simplifiée et fiable : envoi du PDF par le menu de partage du système (AirDrop, WhatsApp, e-mail, Drive), demande de signature, ouverture de Nova sur un autre appareil par QR code. Les fonctions de liaison directe entre appareils (connexion par code, classe, lecture éphémère, télécommande, continuité, relecture en direct, synchronisation directe) sont retirées : sans serveur dédié, elles n'étaient pas assez fiables, surtout sur iPhone et en 4G.
+
 ## Prochaines idées 💡
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne

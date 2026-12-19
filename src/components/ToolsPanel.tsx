@@ -37,7 +37,6 @@ export interface DocCtx {
   addAnnotations: (a: Annotation[]) => void;
   /** Octets du document sans les annotations en cours. */
   getBytesRaw: () => Promise<Uint8Array>;
-  markReview: () => void;
   /** Ouvre le scanner ; avec `onPdf`, le PDF scanné est rendu à l'appelant (ex. insertion dans Organiser). */
   startScan: (onPdf?: (bytes: Uint8Array) => void) => void;
   openPanel: (p: 'organize') => void;

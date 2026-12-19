@@ -1121,7 +1121,6 @@ table.kv td { padding: 3px 0; word-break: break-all; }
 .vision-box { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--panel-2); }
 .vision-box input { flex: 1; min-width: 0; }
 .vision-answer { white-space: pre-wrap; font-size: 13px; max-height: 180px; overflow: auto; }
-.continuity { display: flex; flex-direction: column; gap: 6px; }
 .forensic { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: var(--panel-2); border-left: 4px solid var(--ok); }
 .forensic.v-attention { border-left-color: #ff9f0a; }
 .forensic.v-alerte { border-left-color: var(--danger); }
@@ -1170,10 +1169,6 @@ button.link.danger { color: var(--danger); }
 .live-summary { margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); font-size: 13px; line-height: 1.4; }
 .live-summary small { color: var(--accent); font-weight: 600; margin-right: 4px; }
 .live-toggle { font-size: 13px; }
-.remote { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
-.remote-time { font-size: 40px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
-.remote-pad { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
-.remote-pad button { height: 120px; font-size: 40px; border-radius: 18px; }
 .qr { width: 220px; align-self: center; border-radius: 8px; background: #fff; padding: 6px; }
 .scan-camera video.flash { filter: brightness(1.8); transition: filter .1s; }
 .kmap { width: min(1100px, 96vw); height: min(760px, 90vh); display: flex; flex-direction: column; padding: 14px; gap: 6px; }
@@ -1188,18 +1183,9 @@ button.link.danger { color: var(--danger); }
 .kn.doc text { font-weight: 600; }
 .ext-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .ext-row small.error { flex-basis: 100%; }
-.code-connect { display: flex; flex-direction: column; gap: 8px; }
-.code-connect input { flex: 1; min-width: 0; font-size: 18px; letter-spacing: .12em; text-transform: uppercase; }
-.short-code { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; border-radius: 14px; background: var(--panel-2); }
-.big-code { font-size: 38px; font-weight: 700; letter-spacing: .18em; font-variant-numeric: tabular-nums; font-family: ui-monospace, Menlo, monospace; }
 .qr.small { width: 140px; }
-.manual-connect summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .cloud-settings { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: var(--panel-2); }
 .cloud-settings input, .cloud-settings select { width: 100%; }
-.connected-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--ok) 12%, var(--panel)); font-size: 13px; }
-.connected-card .link { align-self: flex-start; }
 .share-sec { border-top: 1px solid var(--border); padding: 10px 0 2px; }
 .share-sec > summary { cursor: pointer; font-weight: 600; list-style-position: inside; }
 .share-sec[open] > summary { margin-bottom: 8px; }
-.share-send { display: flex; flex-direction: column; gap: 8px; }
-.code-connect input::placeholder { letter-spacing: normal; text-transform: none; font-size: 14px; }

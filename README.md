@@ -113,10 +113,9 @@ Nova PDF fait dans le navigateur ce que font les lecteurs PDF du marché (lire, 
 - **Raccourcis d'application** (appui long sur l'icône) : Scanner, Bibliothèque, Réviser
 
 ### Partage sans serveur ni compte
-- **Connexion directe entre deux appareils** par QR code (WebRTC chiffré, pair-à-pair)
-- **Synchronisation** de la bibliothèque, des annotations, notes et fiches
-- **Relecture à plusieurs en direct** : les annotations apparaissent chez l'autre en temps réel, avec messagerie
-- **Demande de signature** : placez les cadres de signature, envoyez (appareil connecté, partage, e-mail), le destinataire signe dans Nova PDF et renvoie
+- **Envoyer le PDF** (avec ou sans annotations) par le menu de partage du système : AirDrop, WhatsApp, e-mail, Drive…
+- **Demande de signature** : placez les cadres de signature, envoyez, le destinataire signe dans Nova PDF et vous le renvoie
+- **Ouvrir Nova sur un autre appareil** par QR code ; vos documents vous suivent via iCloud Drive, Google Drive ou OneDrive
 
 ### Infos, paramètres et mises à jour (bouton ⓘ en bas à droite)
 - **Document** : taille, version PDF, auteur, dates, format de la page, protection, pièces jointes
@@ -156,7 +155,7 @@ Comparaison avec les outils d'Adobe Acrobat et de PDF24. ✅ disponible · 🟡 
 | Créer un PDF | ✅ images, caméra, vierge, texte · 🔜 Office | Protéger / déverrouiller | ✅ AES-256 |
 | Combiner, organiser, trier, pivoter, supprimer, extraire | ✅ | Découper | ✅ |
 | Assistant IA, résumé génératif | ✅ 100 % local | PDF en images | ✅ |
-| Demander des signatures électroniques | 🔜 (sans serveur, P2P) | Extraire les images | 🟡 JPEG |
+| Demander des signatures électroniques | ✅ (envoi par partage, sans serveur) | Extraire les images | 🟡 JPEG |
 | Scan et OCR | ✅ | Filigrane, numéros, en-tête / pied, Bates | ✅ |
 | Biffer (caviarder) | ✅ suppression réelle | Signer, annoter | ✅ |
 | Ajouter un tampon | ✅ | Recadrer | ✅ |
@@ -165,7 +164,7 @@ Comparaison avec les outils d'Adobe Acrobat et de PDF24. ✅ disponible · 🟡 
 | Mesurer des objets | ✅ distances à l'échelle · 🔜 surfaces | Préférences d'affichage | ✅ |
 | Comparer des fichiers | ✅ texte | Plusieurs pages par feuille | ✅ |
 | Contenu multimédia | 🟡 pièces jointes | Changer le format des pages | ✅ |
-| Envoyer pour commentaires | 🔜 collaboration P2P | Réparer | ✅ |
+| Envoyer pour commentaires | ✅ envoi du PDF annoté | Réparer | ✅ |
 | Actions guidées (lots) | ✅ traitement par lots, ZIP | Signets | ✅ |
 | Préparer l'accessibilité, normes PDF/A | 🟡 export PDF/A-2b · accessibilité 🔜 | Créer un formulaire à remplir | ✅ reconnaissance automatique, listes, boutons radio, export Excel |
 | Index de recherche | 🟡 index local du document | JavaScript | non prévu (sécurité) |
@@ -304,7 +303,7 @@ Les annotations sont stockées dans un modèle indépendant (coordonnées du vie
 
 ## Feuille de route
 
-Voir [ROADMAP.md](ROADMAP.md) pour les fonctions prévues (signature certifiée, chiffrement, recherche sémantique, vision, collaboration P2P, app desktop Tauri…).
+Voir [ROADMAP.md](ROADMAP.md) pour les fonctions prévues (signature certifiée, chiffrement, recherche sémantique, vision, app desktop Tauri…).
 
 ## Contribuer
 
