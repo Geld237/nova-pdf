@@ -135,7 +135,7 @@ Nova PDF fait dans le navigateur ce que font les lecteurs PDF du marché (lire, 
 | Extraire les données | Chiffres, dates, noms et définitions en tableau |
 
 Quatre moteurs, tous locaux, choisis automatiquement (✦ IA → ⚙ → « Automatique ») :
-- **Ollama** s'il est installé ; sinon **carte graphique** (WebGPU) ; sinon **processeur** (llama.cpp en WebAssembly, fonctionne sur tous les ordinateurs). Si la carte graphique plante (ex. `DXGI_ERROR_DEVICE_REMOVED` sous Windows), Nova PDF bascule sur le processeur et s'en souvient.
+- **Ollama** s'il est installé ; sinon **carte graphique** (WebGPU) ; sinon **processeur** (llama.cpp en WebAssembly, sans carte graphique dédiée ; la mémoire vive disponible limite la taille du modèle). En mode Automatique, si la carte graphique plante (ex. `DXGI_ERROR_DEVICE_REMOVED` ou perte d'un objet GPU sous Windows), Nova PDF bascule sur le processeur et s'en souvient.
 - On peut aussi charger son propre modèle **.gguf** depuis le disque.
 
 Détails :

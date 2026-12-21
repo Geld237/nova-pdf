@@ -39,7 +39,14 @@ export function listen(opts: {
     for (let i = e.resultIndex; i < e.results.length; i++) opts.onText(e.results[i][0].transcript, e.results[i].isFinal);
   };
   r.onend = () => opts.onEnd?.();
-  r.onerror = (e) => opts.onError?.(e.error === 'not-allowed' ? 'Micro refusé.' : `Erreur vocale : ${e.error}`);
+  r.onerror = (e) =>
+    opts.onError?.(
+      e.error === 'not-allowed'
+        ? 'Micro refusé.'
+        : e.error === 'network'
+          ? 'Service de reconnaissance vocale injoignable. Vérifiez la connexion Internet ou essayez un autre navigateur.'
+          : `Erreur vocale : ${e.error}`,
+    );
   r.start();
   return () => r.stop();
 }

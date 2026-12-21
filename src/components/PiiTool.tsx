@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Section } from './ToolSection';
 import { chat, type AiSettings } from '../ai/llm';
 import { PII_LABELS, detectPii, type PiiHit, type PiiKind } from '../pii';
+import { extractAllText } from '../pdf/engine';
 import type { Annotation } from '../types';
 import type { DocCtx } from './ToolsPanel';
 
@@ -15,32 +16,71 @@ export function PiiTool({ ctx, ai }: { ctx: DocCtx; ai: AiSettings }) {
   const [hits, setHits] = useState<PiiHit[] | null>(null);
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const ctrl = useRef<AbortController | null>(null);
 
   const scan = async () => {
-    ctrl.current = new AbortController();
+    const controller = new AbortController();
+    ctrl.current = controller;
+    setError(null);
     setBusy('Analyse…');
     try {
       let terms = extra.split(/[,\n;]/).map((t) => t.trim()).filter(Boolean);
-      if (useAi && ctx.texts) {
-        setBusy('Recherche des noms avec l’IA locale…');
-        const sample = ctx.texts.map((t) => t.text).join('\n').slice(0, 6000);
-        const out = await chat(
-          ai,
-          [
-            { role: 'system', content: 'Tu extrais des entités. Réponds uniquement par une liste, un élément par ligne, sans commentaire.' },
-            { role: 'user', content: `Liste les noms complets de personnes physiques et les noms d’organisations privées cités dans ce texte :\n${sample}` },
-          ],
-          () => {},
-          () => {},
-          ctrl.current.signal,
-          'Détection des noms',
-        ).catch(() => '');
-        terms = [...terms, ...out.split('\n').map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim()).filter((l) => l.length > 2 && l.length < 60)];
+      let aiError: string | null = null;
+      if (useAi) {
+        const pages = ctx.texts ?? (await extractAllText(ctx.pdf));
+        const chunks: string[] = [];
+        for (const page of pages) {
+          let start = 0;
+          while (start < page.text.length) {
+            let end = Math.min(start + 6000, page.text.length);
+            if (end < page.text.length) {
+              const boundary = page.text.lastIndexOf(' ', end);
+              if (boundary > start + 3000) end = boundary;
+            }
+            chunks.push(page.text.slice(start, end));
+            start = end;
+          }
+        }
+        if (!chunks.length) aiError = 'Aucun texte exploitable pour la recherche de noms.';
+        for (let i = 0; i < chunks.length && !aiError; i++) {
+          setBusy(`Recherche des noms avec l’IA locale (${i + 1}/${chunks.length})…`);
+          try {
+            const out = await chat(
+              ai,
+              [
+                { role: 'system', content: 'Extrais uniquement les noms exacts de personnes et d’organisations privées. Un nom par ligne, sans titre, numéro, guillemets ni commentaire.' },
+                { role: 'user', content: `Noms cités dans ce passage :\n${chunks[i]}` },
+              ],
+              () => {},
+              () => {},
+              controller.signal,
+              'Détection des noms',
+            );
+            terms.push(
+              ...out
+                .split('\n')
+                .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/^["'“‘]+|["'”’]+$/g, '').replace(/[.,;:!?]+$/g, '').trim())
+                .filter((line) => line.length > 2 && line.length < 60),
+            );
+          } catch (e) {
+            if (controller.signal.aborted) throw e;
+            aiError = e instanceof Error ? e.message : String(e);
+          }
+        }
+        if (aiError) setError(`IA locale indisponible : ${aiError}. La détection locale continue sans IA.`);
       }
-      const res = await detectPii(ctx.pdf, kinds, terms, (p) => setBusy(`Analyse de la page ${p + 1}/${ctx.numPages}…`));
+      const res = await detectPii(
+        ctx.pdf,
+        kinds,
+        [...new Set(terms)],
+        (p) => setBusy(`Analyse de la page ${p + 1}/${ctx.numPages}…`),
+        controller.signal,
+      );
       setHits(res);
       setKeep(new Set(res.map((h) => h.id)));
+    } catch (e) {
+      setError(controller.signal.aborted ? 'Analyse interrompue.' : `Analyse impossible : ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(null);
     }
@@ -71,7 +111,7 @@ export function PiiTool({ ctx, ai }: { ctx: DocCtx; ai: AiSettings }) {
 
   return (
     <Section id="pii" title="Anonymiser (données personnelles)">
-      <p className="muted">Repère automatiquement les données sensibles, sur l'appareil, puis les caviarde.</p>
+      <p className="muted">Repère les données sensibles localement. Les noms complets sont détectés par heuristique : vérifiez la liste avant caviardage. Pour les noms isolés, utilisez l’IA locale ou « Autres termes ».</p>
       <div className="perm-grid">
         {(Object.keys(PII_LABELS) as PiiKind[]).map((k) => (
           <label key={k} className="check">
@@ -97,7 +137,8 @@ export function PiiTool({ ctx, ai }: { ctx: DocCtx; ai: AiSettings }) {
         <input type="checkbox" checked={useAi} onChange={(e) => setUseAi(e.target.checked)} /> Trouver aussi les noms avec l'IA locale
       </label>
       <button className="primary" disabled={!!busy} onClick={scan}>{busy ?? 'Analyser le document'}</button>
-      {busy && <button className="stop-btn" onClick={() => ctrl.current?.abort()}>⏹ Arrêter l’IA</button>}
+      {busy && <button className="stop-btn" onClick={() => ctrl.current?.abort()}>⏹ Arrêter l’analyse</button>}
+      {error && <p className="error">{error}</p>}
       {hits && (
         <>
           <p className="muted">{hits.length} élément(s) trouvé(s). Décochez ceux à conserver.</p>

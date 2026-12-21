@@ -91,7 +91,10 @@ export function ScanModal({ onDone, onClose }: { onDone: (pdf: Uint8Array, name?
         return;
       }
     }
-    if (!navigator.mediaDevices?.getUserMedia) return pick(true);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setErr('La caméra n’est pas disponible dans ce navigateur. Choisissez une photo à la place.');
+      return;
+    }
     try {
       stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } } });
       setCamera(true);
@@ -101,8 +104,9 @@ export function ScanModal({ onDone, onClose }: { onDone: (pdf: Uint8Array, name?
         video.current.play().catch(() => {});
       };
       requestAnimationFrame(attach);
-    } catch {
-      pick(true);
+    } catch (e) {
+      const detail = e instanceof Error && e.message ? ` (${e.message})` : '';
+      setErr(`Impossible d’accéder à la caméra${detail}. Vérifiez les autorisations ou choisissez une photo.`);
     }
   };
 

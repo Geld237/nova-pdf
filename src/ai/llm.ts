@@ -169,7 +169,7 @@ const markGpu = (broken: boolean) => {
 };
 export const resetGpuFlag = () => markGpu(false);
 const isGpuCrash = (e: unknown) =>
-  /DEVICE_REMOVED|DEVICE_HUNG|device (was )?lost|requestDevice|GPUAdapter|D3D12|Vulkan|out of memory|OOM|DXGI|createComputePipeline|GPUBuffer/i.test(
+  /DEVICE_REMOVED|DEVICE_HUNG|device (was )?lost|requestDevice|GPUAdapter|D3D12|Vulkan|out of memory|OOM|DXGI|createComputePipeline|GPUBuffer|Object has already been disposed/i.test(
     String((e as Error)?.message ?? e),
   );
 
@@ -271,7 +271,7 @@ export async function ensureCpu(modelId: string, onProgress: (text: string, rati
     if (cpu) await cpu.exit?.().catch(() => {});
     cpu = new Wllama({ default: wasmUrl }, { allowOffline: true } as never);
     const threads = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
-    const params = { n_ctx: 4096, n_batch: 256, n_gpu_layers: 0, n_threads: threads };
+    const params = { n_ctx: 4096, n_batch: 128, n_gpu_layers: 0, n_threads: threads };
     const progressCallback = ({ loaded, total }: { loaded: number; total: number }) =>
       onProgress(`Téléchargement du modèle (une seule fois)… ${total ? Math.round((loaded / total) * 100) : 0} %`, total ? loaded / total : 0);
     if (file) {
@@ -291,6 +291,8 @@ export async function ensureCpu(modelId: string, onProgress: (text: string, rati
     cpuModelId = '';
     const msg = String((e as Error)?.message ?? e);
     if (/fetch|network|Failed to fetch/i.test(msg)) throw new Error('Téléchargement du modèle impossible : vérifiez la connexion Internet (nécessaire une seule fois).');
+    if (/out of memory|memory|OOM|allocation|Array buffer/i.test(msg))
+      throw new Error('Mémoire vive insuffisante pour charger ce modèle. Fermez d’autres applications ou choisissez un modèle GGUF plus petit.');
     throw new Error(`Chargement du modèle (processeur) impossible : ${msg}`);
   } finally {
     cpuLoading = null;

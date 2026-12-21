@@ -32,7 +32,9 @@ export const FONT_LABEL: Record<string, string> = {
 
 export const fontCss = (f: FontFam | undefined) => (f?.startsWith('custom:') ? customCss(f) : isBundled(f) ? bundledCss(f!) : STD_CSS[f ?? 'sans'] ?? STD_CSS.sans);
 /** compatibilité : FONT_CSS[x] */
-export const FONT_CSS = new Proxy({} as Record<string, string>, { get: (_t, k: string) => fontCss(k) });
+export const FONT_CSS = new Proxy({} as Record<string, string>, {
+  get: (_t, k: string | symbol) => (typeof k === 'string' ? fontCss(k) : undefined),
+});
 
 const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
 

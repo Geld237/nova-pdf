@@ -56,6 +56,17 @@ const nirValid = (raw: string) => {
   return 97n - (n % 97n) === BigInt(s.slice(13));
 };
 
+const COMMON_NAME_STARTS = new Set([
+  'le', 'la', 'les', 'un', 'une', 'des', 'du', 'ce', 'cet', 'cette', 'ces',
+  'the', 'a', 'an', 'this', 'that', 'these', 'those',
+]);
+const NAME_TOKEN = String.raw`(?:[A-ZÀ-Ý][A-Za-zÀ-ÿ'’-]+|[A-ZÀ-Ý]{2,})`;
+const NAME_PARTICLE = String.raw`(?:[dD][eE]|[dD][uU]|[dD][eE][sS]|[lL][aA]|[lL][eE]|[vV][aA][nN]|[vV][oO][nN]|[dD][eE][rR]|[dD][eE][nN]|[dD][eE][lL]|[dD]['’])`;
+const FULL_NAME_RE = new RegExp(
+  `(?<![A-Za-zÀ-ÿ])${NAME_TOKEN}(?:\\s+${NAME_PARTICLE})*\\s+${NAME_TOKEN}(?![A-Za-zÀ-ÿ])`,
+  'g',
+);
+
 const PATTERNS: { kind: PiiKind; re: RegExp; check?: (m: string) => boolean }[] = [
   { kind: 'email', re: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g },
   { kind: 'iban', re: /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?\b/g, check: ibanValid },
@@ -70,6 +81,7 @@ const PATTERNS: { kind: PiiKind; re: RegExp; check?: (m: string) => boolean }[] 
   },
   { kind: 'date', re: /\b(?:0?[1-9]|[12]\d|3[01])[/.-](?:0?[1-9]|1[0-2])[/.-](?:19|20)\d{2}\b/g },
   { kind: 'name', re: /\b(?:M\.|Mme|Mlle|Monsieur|Madame|Mademoiselle|Me|Maître|Dr|Docteur|Pr)\s+(?:[A-ZÀ-Ý][a-zà-ÿ'-]+\s+)?[A-ZÀ-Ý][A-ZÀ-Ýa-zà-ÿ'-]+(?:\s+[A-ZÀ-Ý]{2,}[A-ZÀ-Ý'-]*)?/g },
+  { kind: 'name', re: FULL_NAME_RE, check: (m) => !COMMON_NAME_STARTS.has(m.split(/\s+/)[0].toLocaleLowerCase()) },
 ];
 
 interface PageMap {
@@ -115,7 +127,8 @@ function locate(pm: PageMap, conv: (x: number, y: number) => number[], start: nu
     const x1 = it.x + (it.w * b) / len;
     const [vx0, vy0] = conv(x0, it.y - it.h * 0.25);
     const [vx1, vy1] = conv(x1, it.y + it.h * 0.95);
-    rects.push({ x: Math.min(vx0, vx1) - 1, y: Math.min(vy0, vy1) - 1, w: Math.abs(vx1 - vx0) + 2, h: Math.abs(vy1 - vy0) + 2 });
+    const pad = Math.max(2, Math.abs(it.w) / len);
+    rects.push({ x: Math.min(vx0, vx1) - pad, y: Math.min(vy0, vy1) - 1, w: Math.abs(vx1 - vx0) + pad * 2, h: Math.abs(vy1 - vy0) + 2 });
   }
   return rects;
 }
@@ -128,9 +141,11 @@ export async function detectPii(
   kinds: Set<PiiKind>,
   extraTerms: string[] = [],
   onProgress?: (page: number) => void,
+  signal?: AbortSignal,
 ): Promise<PiiHit[]> {
   const hits: PiiHit[] = [];
   for (let page = 0; page < doc.numPages; page++) {
+    if (signal?.aborted) throw new DOMException('Analyse interrompue.', 'AbortError');
     onProgress?.(page);
     const { pm, conv } = await pageMap(doc, page);
     const taken: [number, number][] = [];
@@ -157,5 +172,6 @@ export async function detectPii(
       }
     }
   }
+  if (signal?.aborted) throw new DOMException('Analyse interrompue.', 'AbortError');
   return hits;
 }
