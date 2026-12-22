@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Section } from './ToolSection';
-import { crossrefBibTeX, extractDois, extractReferences, toBibTeX, toRIS, type RefEntry } from '../refs';
+import { crossrefBibTeX, extractDois, extractReferencesFromPdf, toBibTeX, toRIS, type RefEntry } from '../refs';
 import { baseName, download } from '../pdf/tools';
 import type { DocCtx } from './ToolsPanel';
 
@@ -11,10 +11,22 @@ export function RefsTool({ ctx }: { ctx: DocCtx }) {
   const [busy, setBusy] = useState<string | null>(null);
   const base = baseName(ctx.name);
 
-  const analyze = () => {
-    if (!ctx.texts) return;
-    setRefs(extractReferences(ctx.texts));
-    setDois(extractDois(ctx.texts));
+  const analyze = async () => {
+    setBusy('Analyse de la bibliographie…');
+    try {
+      // lecture d'après la mise en page (colonnes, retraits) : bien plus fiable que le texte seul
+      const list = await extractReferencesFromPdf(ctx.pdf, ctx.texts);
+      setRefs(list);
+      const found = list.map((r) => r.doi).filter((d): d is string => !!d);
+      // DOI ailleurs dans le texte ; ceux coupés en fin de ligne (début d'un DOI déjà trouvé) sont ignorés
+      const fromText = (ctx.texts ? extractDois(ctx.texts) : []).filter((d) => !found.some((f) => f !== d && f.startsWith(d)));
+      setDois([...new Set([...found, ...fromText])]);
+    } catch {
+      setRefs([]);
+      ctx.notify('La bibliographie n’a pas pu être lue dans ce document.');
+    } finally {
+      setBusy(null);
+    }
   };
 
   const crossref = async () => {
@@ -33,7 +45,7 @@ export function RefsTool({ ctx }: { ctx: DocCtx }) {
   return (
     <Section id="refs" title="Références bibliographiques">
       <p className="muted">Extrait la bibliographie et les DOI. Les appels [12] du texte affichent la référence au survol.</p>
-      <button disabled={!ctx.texts} onClick={analyze}>Analyser la bibliographie</button>
+      <button disabled={!!busy} onClick={analyze}>{busy && !refs ? busy : 'Analyser la bibliographie'}</button>
       {refs && (
         <>
           <p className="muted">{refs.length} référence(s), {dois.length} DOI trouvé(s).</p>
@@ -50,7 +62,17 @@ export function RefsTool({ ctx }: { ctx: DocCtx }) {
           <ol className="ref-list">
             {refs.slice(0, 300).map((r, i) => (
               <li key={i} value={r.n}>
-                {r.raw}
+                {r.title ? (
+                  <>
+                    <b>{r.title}</b>
+                    <br />
+                    <span className="muted">
+                      {[r.authors.length > 3 ? `${r.authors.slice(0, 3).join(' ; ')} et al.` : r.authors.join(' ; '), r.journal, r.year].filter(Boolean).join(' · ')}
+                    </span>
+                  </>
+                ) : (
+                  r.raw
+                )}
                 {r.doi && (
                   <>
                     {' '}
@@ -60,7 +82,7 @@ export function RefsTool({ ctx }: { ctx: DocCtx }) {
               </li>
             ))}
           </ol>
-          {!refs.length && <p className="empty">Aucune section « Références / Bibliographie » détectée.</p>}
+          {!refs.length && <p className="empty">Aucune bibliographie détectée : il faut une section intitulée « Références », « Bibliographie », « References »… ou des références numérotées [1], [2]. Pour un document scanné, lancez d’abord la reconnaissance de texte (OCR).</p>}
         </>
       )}
     </Section>

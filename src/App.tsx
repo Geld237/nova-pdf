@@ -15,7 +15,7 @@ import { TranslateView } from './components/TranslateView';
 import { Presentation } from './components/Presentation';
 import { ScanModal } from './components/ScanModal';
 import { addToLibrary, getLibFile, getLibText, listLibrary, removeFromLibrary, saveLibText, updateLibItem, type LibItem } from './library';
-import { extractReferences, refMap } from './refs';
+import { extractReferences, extractReferencesFromPdf, refMap } from './refs';
 import { listen, parseCommand, speechSupported } from './voice';
 import { listSigRequests } from './pdf/sigreq';
 import { allDecks, dueCards } from './study';
@@ -854,7 +854,21 @@ export default function App() {
     return out;
   }, []);
 
-  const refs = useMemo(() => (doc?.texts ? refMap(extractReferences(doc.texts)) : null), [doc?.texts]);
+  // aperçu des appels [n] : version rapide tout de suite, puis lecture d'après la mise en page
+  const quickRefs = useMemo(() => (doc?.texts ? refMap(extractReferences(doc.texts)) : null), [doc?.texts]);
+  const [layoutRefs, setLayoutRefs] = useState<{ texts: unknown; map: Map<number, string> } | null>(null);
+  useEffect(() => {
+    if (!doc?.texts || !quickRefs?.size) return;
+    let live = true;
+    const texts = doc.texts;
+    extractReferencesFromPdf(doc.pdf, texts)
+      .then((l) => live && setLayoutRefs({ texts, map: refMap(l) }))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [doc?.pdf, doc?.texts, quickRefs]);
+  const refs = layoutRefs && layoutRefs.texts === doc?.texts && layoutRefs.map.size ? layoutRefs.map : quickRefs;
 
   const pickSignature = () =>
     new Promise<string | null>((res) => {

@@ -47,6 +47,9 @@ Mode présentation plus simple à quitter : bouton « Quitter » toujours visibl
 ### v1.6.2
 Accueil : une croix à droite de chaque document « Récemment ouverts » le retire de la liste en un clic. Le document reste dans la bibliothèque et revient dans la liste s’il est rouvert.
 
+### v1.6.3
+Analyse de la bibliographie réécrite : lecture d’après la mise en page (deux colonnes, retrait négatif, espacement), en-têtes et pieds de page écartés, titres de section plus variés (« References and Notes », « Références : », « Literatur »…). Auteurs, année, titre, revue et DOI reconnus dans les styles APA, IEEE, Vancouver, Nature, Chicago et les normes françaises ; DOI coupés en fin de ligne recollés. La liste affiche maintenant titre, auteurs, revue et année.
+
 ## Prochaines idées 💡
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne

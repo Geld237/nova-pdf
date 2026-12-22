@@ -1,6 +1,14 @@
 import type { PageText } from './types';
+import type { PDFDocumentProxy } from './pdf/engine';
 
-/** Extraction de la bibliographie d'un article et export BibTeX / RIS (Zotero, Mendeley, EndNote). */
+/** Extraction de la bibliographie d'un article et export BibTeX / RIS (Zotero, Mendeley, EndNote).
+ *
+ *  Deux étapes :
+ *  1. découper la section en références : appels [n], numéros 1. 2. 3. qui se suivent, retrait négatif
+ *     (la 1re ligne d'une référence dépasse à gauche), espace entre les références, ou à défaut une ligne
+ *     qui commence par un nom d'auteur après une référence terminée par un point ;
+ *  2. lire chaque référence : liste d'auteurs (APA, IEEE, Vancouver, Nature, style français), année,
+ *     titre, revue, DOI. */
 export interface RefEntry {
   n?: number; // numéro [n] si style numérique
   raw: string;
@@ -13,7 +21,22 @@ export interface RefEntry {
   page: number;
 }
 
-const HEAD = /^\s*(?:\d+\.?\s*)?(references|reference list|bibliography|bibliographie|références(?: bibliographiques)?|works cited|literature cited|sources)\s*$/im;
+/** Une ligne de texte, avec sa position quand on la connaît (x : marge gauche, y : hauteur, size : corps). */
+interface Line {
+  s: string;
+  page: number;
+  x?: number;
+  y?: number;
+  size?: number;
+  col?: number;
+}
+
+const HEAD_WORDS =
+  'references?(?: and notes)?|reference list|cited references|literature cited|works cited|bibliography|selected bibliography|bibliographie|r[ée]f[ée]rences(?: bibliographiques)?|liste des r[ée]f[ée]rences|sources(?: et r[ée]f[ée]rences)?|literatur(?:verzeichnis)?|referencias(?: bibliogr[áa]ficas)?|bibliograf[íi]a|riferimenti(?: bibliografici)?|bibliografia|referências(?: bibliográficas)?';
+/** Titre de section : éventuellement numéroté (« 7. », « VII. », « A ») et suivi de « : ». */
+const HEAD = new RegExp(`^\\s*(?:(?:\\d+(?:\\.\\d+)*|[IVXLC]+|[A-Z])\\.?\\s+)?(?:${HEAD_WORDS})\\s*:?\\s*$`, 'i');
+/** Ce qui suit la bibliographie et ne doit pas y être mêlé. */
+const STOP = /^\s*(?:(?:\d+|[A-Z])\.?\s+)?(?:appendix|appendices|annexes?|supplementary (?:material|information)|supporting information|acknowledge?ments?|remerciements|author contributions|figure captions|tables?)\b.{0,40}$/i;
 const DOI = /\b(10\.\d{4,9}\/[^\s"<>,;]+[^\s"<>,;.)\]])/i;
 
 export function extractDois(texts: PageText[]): string[] {
@@ -22,69 +45,326 @@ export function extractDois(texts: PageText[]): string[] {
   return [...set];
 }
 
+// ------------------------------------------------------------------ lignes
+
+/** Lignes d'après le texte brut (sans position) : sert au survol des appels [n], qui doit rester instantané. */
+function linesFromText(texts: PageText[]): Line[] {
+  const out: Line[] = [];
+  for (const t of texts) for (const l of t.text.split('\n')) if (l.trim()) out.push({ s: l.trim(), page: t.page });
+  return out;
+}
+
+/** Lignes reconstruites à partir des positions du texte : colonnes séparées, retraits et interlignes connus. */
+async function linesFromPdf(pdf: PDFDocumentProxy, from: number): Promise<Line[]> {
+  const out: Line[] = [];
+  for (let p = from; p < pdf.numPages; p++) {
+    const page = await pdf.getPage(p + 1);
+    const W = page.getViewport({ scale: 1 }).width;
+    const tc = await page.getTextContent();
+    type It = { s: string; x: number; y: number; w: number; size: number };
+    const items: It[] = [];
+    for (const it of tc.items) {
+      if (!('str' in it) || !it.str.trim()) continue;
+      const size = Math.hypot(it.transform[2], it.transform[3]) || 10;
+      items.push({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width, size });
+    }
+    if (!items.length) continue;
+    // deux colonnes ? beaucoup de texte entièrement à gauche du milieu ET entièrement à droite, presque rien à cheval
+    const mid = W / 2;
+    const left = items.filter((i) => i.x + i.w < mid + 4).length;
+    const right = items.filter((i) => i.x > mid - 4).length;
+    const across = items.filter((i) => i.x < mid - 20 && i.x + i.w > mid + 20).length;
+    const twoCols = left > 8 && right > 8 && across < items.length * 0.08;
+    const colOf = (i: It) => (twoCols && i.x > mid - 4 ? 1 : 0);
+    for (const col of twoCols ? [0, 1] : [0]) {
+      const mine = items.filter((i) => colOf(i) === col).sort((a, b) => b.y - a.y || a.x - b.x);
+      let cur: It[] = [];
+      const flush = () => {
+        if (!cur.length) return;
+        cur.sort((a, b) => a.x - b.x);
+        let s = '';
+        let end = -Infinity;
+        for (const i of cur) {
+          if (s && i.x - end > i.size * 0.12 && !s.endsWith(' ') && !i.s.startsWith(' ')) s += ' ';
+          s += i.s;
+          end = i.x + i.w;
+        }
+        const size = cur.reduce((m, i) => Math.max(m, i.size), 0);
+        out.push({ s: s.replace(/\s+/g, ' ').trim(), page: p, x: cur[0].x, y: cur[0].y, size, col });
+        cur = [];
+      };
+      for (const i of mine) {
+        if (cur.length && Math.abs(cur[0].y - i.y) > Math.min(cur[0].size, i.size) * 0.5) flush();
+        cur.push(i);
+      }
+      flush();
+    }
+  }
+  return out;
+}
+
+/** Début de la bibliographie : dernier titre de section reconnu ; à défaut, dernier bloc de lignes [1] [2] [3]. */
+function findStart(lines: Line[]): number {
+  for (let i = lines.length - 1; i >= 0; i--) if (HEAD.test(lines[i].s)) return i + 1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/^\[1\]/.test(lines[i].s) && lines.slice(i, i + 40).filter((l) => /^\[\d+\]/.test(l.s)).length >= 3) return i;
+  }
+  return -1;
+}
+
+// ------------------------------------------------------------------ découpage
+
+const NOBLE = "(?:(?:van|von|der|den|de|da|das|del|della|di|do|dos|du|la|le|ten|ter|af|al|bin|el|mc|st\\.?)\\s+)*";
+const SURNAME = `${NOBLE}[A-ZÀ-ÖØ-Þ][\\p{L}'’\\-]*(?:[\\s-][A-ZÀ-ÖØ-Þ][\\p{L}'’\\-]+)?`;
+const INITIALS = '(?:[A-ZÀ-ÖØ-Þ][a-z]?\\.(?:\\s?-?[A-ZÀ-ÖØ-Þ][a-z]?\\.)*)';
+const FIRST = '[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+(?:[\\s-][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)?(?:\\s[A-ZÀ-ÖØ-Þ]\\.)?';
+/** Formes d'un nom d'auteur, de la plus précise à la plus lâche. */
+const AUTHOR_FORMS: RegExp[] = [
+  new RegExp(`^(${SURNAME}),\\s*(${INITIALS})`, 'u'), // Smith, J. A.  (APA, Nature, Harvard)
+  new RegExp(`^(${INITIALS})\\s*(${SURNAME})`, 'u'), // J. A. Smith   (IEEE, ACM)
+  new RegExp(`^([A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ'’\\-]+(?:\\s[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ'’\\-]+)*),\\s*(${FIRST})`, 'u'), // DUPONT, Marie (normes françaises)
+  new RegExp(`^(${SURNAME})\\s+([A-Z]{1,3})(?=[,.;]|\\s+(?:and|&|et)\\s)`, 'u'), // Smith JA     (Vancouver)
+  new RegExp(`^(${SURNAME}),\\s*(${FIRST})`, 'u'), // Smith, John  (Chicago, MLA)
+];
+const SEP = /^(?:\s*,\s*(?:and\s+|&\s*|et\s+)?|\s*;\s*|\s+(?:and|&|et)\s+)/;
+
+/** Liste d'auteurs en tête de référence : on garde la forme du premier auteur pour les suivants. */
+function readAuthors(raw: string): { authors: string[]; rest: string } {
+  let form = -1;
+  let s = raw;
+  const authors: string[] = [];
+  for (let k = 0; k < 60; k++) {
+    let m: RegExpMatchArray | null = null;
+    if (form < 0) {
+      for (let f = 0; f < AUTHOR_FORMS.length && !m; f++) if ((m = s.match(AUTHOR_FORMS[f]))) form = f;
+    } else m = s.match(AUTHOR_FORMS[form]);
+    if (!m) break;
+    const [a, b] = [m[1].trim(), m[2].trim()];
+    authors.push(form === 1 ? `${a} ${b}` : `${a}, ${b}`);
+    s = s.slice(m[0].length);
+    const etal = s.match(/^\s*,?\s*(?:et al\.?|and others|et coll\.?|\.\.\.)/i);
+    if (etal) {
+      s = s.slice(etal[0].length);
+      break;
+    }
+    const sep = s.match(SEP);
+    if (!sep) break;
+    // un séparateur suivi d'autre chose qu'un nom : la liste est finie (« Smith, J., 2020 »)
+    const after = s.slice(sep[0].length);
+    if (!AUTHOR_FORMS.some((r, f) => (form < 0 || f === form) && r.test(after))) break;
+    s = after;
+  }
+  return authors.length ? { authors, rest: s } : { authors: [], rest: raw };
+}
+
+/** Début plausible d'une référence (nom d'auteur), pour le découpage sans numéro ni retrait. */
+const startsLikeAuthor = (s: string) => AUTHOR_FORMS.some((r) => r.test(s)) || /^[A-ZÀ-ÖØ-Þ][\p{L}'’-]+(?:\s+[A-Z][\p{L}'’-]+)?,\s/u.test(s);
+
+const median = (a: number[]) => {
+  if (!a.length) return 0;
+  const s = [...a].sort((x, y) => x - y);
+  return s[Math.floor(s.length / 2)];
+};
+
+/** Ajoute une ligne à une référence : recolle les césures et les DOI / adresses coupés en fin de ligne. */
+function joinLine(prev: string, next: string): string {
+  if (/[\p{L}]-$/u.test(prev) && /^[\p{Ll}]/u.test(next)) return prev.slice(0, -1) + next; // césure
+  const lastTok = prev.split(/\s/).pop() ?? '';
+  if (/(?:^|\/\/|doi\.org\/|^10\.\d{4,9}\/)\S*[/._\-–]$/i.test(lastTok) && (/https?:|doi|^10\./i.test(lastTok)) && !/^\s/.test(next)) return prev + next;
+  return `${prev} ${next}`;
+}
+
+interface Chunk {
+  raw: string;
+  page: number;
+  n?: number;
+}
+
+function segment(lines: Line[]): Chunk[] {
+  // en-têtes et pieds de page : courtes lignes identiques (aux numéros près) sur plusieurs pages
+  const pagesOf = new Map<string, Set<number>>();
+  const keyOf = (s: string) => s.replace(/\d+/g, '#').toLowerCase();
+  // seules comptent les deux premières et les deux dernières lignes de chaque page
+  const edge = new Set<Line>();
+  const byPage = new Map<number, Line[]>();
+  for (const l of lines) byPage.set(l.page, [...(byPage.get(l.page) ?? []), l]);
+  for (const pl of byPage.values()) {
+    const sorted = pl[0]?.y != null ? [...pl].sort((a, b) => b.y! - a.y!) : pl;
+    [...sorted.slice(0, 2), ...sorted.slice(-2)].forEach((l) => edge.add(l));
+  }
+  for (const l of edge) if (l.s.length < 90 && !/doi|https?:/i.test(l.s)) pagesOf.set(keyOf(l.s), (pagesOf.get(keyOf(l.s)) ?? new Set()).add(l.page));
+  // retire numéros de page seuls et en-têtes, et s'arrête à l'annexe ou aux remerciements
+  const ls: Line[] = [];
+  for (const l of lines) {
+    if (STOP.test(l.s) && ls.length > 2) break;
+    if (/^\s*\d{1,4}\s*$/.test(l.s) || /^\s*page \d+/i.test(l.s)) continue;
+    if (edge.has(l) && (pagesOf.get(keyOf(l.s))?.size ?? 0) >= 2) continue;
+    ls.push(l);
+  }
+  if (!ls.length) return [];
+
+  const label = (s: string) => s.match(/^\s*\[(\d{1,4})\]\s*/) ?? s.match(/^\s*(\d{1,4})[.)]\s+(?=\S)/) ?? s.match(/^\s*(\d{1,4})\s+(?=[A-ZÀ-ÖØ-Þ])/);
+  const isStart: boolean[] = new Array(ls.length).fill(false);
+
+  // 1. appels [n]
+  const brackets = ls.filter((l) => /^\s*\[\d{1,4}\]/.test(l.s)).length;
+  // 2. numéros qui se suivent : 1. 2. 3. (évite de prendre « 12(3) » pour un numéro)
+  let seq = 0;
+  {
+    let want = 1;
+    for (const l of ls) {
+      const m = label(l.s);
+      if (m && +m[1] === want) {
+        seq++;
+        want++;
+      }
+    }
+  }
+  if (brackets >= 3) ls.forEach((l, i) => (isStart[i] = /^\s*\[\d{1,4}\]/.test(l.s)));
+  else if (seq >= 3) {
+    let want = 1;
+    ls.forEach((l, i) => {
+      const m = label(l.s);
+      if (m && +m[1] === want) {
+        isStart[i] = true;
+        want++;
+      }
+    });
+  } else if (ls.every((l) => l.x != null)) {
+    // 3. retrait négatif : par colonne et par page, la marge de gauche commence les références
+    const groups = new Map<string, number[]>();
+    ls.forEach((l, i) => {
+      const k = `${l.page}:${l.col}`;
+      groups.set(k, [...(groups.get(k) ?? []), i]);
+    });
+    let hanging = 0;
+    let total = 0;
+    const margin = new Map<string, number>();
+    for (const [k, idx] of groups) {
+      const xs = idx.map((i) => ls[i].x!);
+      const m = Math.min(...xs);
+      margin.set(k, m);
+      const sz = median(idx.map((i) => ls[i].size ?? 10));
+      hanging += xs.filter((x) => x > m + sz * 0.8 && x < m + sz * 6).length;
+      total += xs.length;
+    }
+    if (hanging >= total * 0.15 && hanging <= total * 0.85) {
+      ls.forEach((l, i) => {
+        const m = margin.get(`${l.page}:${l.col}`)!;
+        isStart[i] = l.x! <= m + (l.size ?? 10) * 0.5;
+      });
+    } else {
+      // 4. espace vertical plus grand entre deux références qu'entre deux lignes d'une même référence
+      const gaps: number[] = [];
+      for (let i = 1; i < ls.length; i++) {
+        const a = ls[i - 1];
+        const b = ls[i];
+        if (a.page === b.page && a.col === b.col) gaps.push(a.y! - b.y!);
+      }
+      const g = median(gaps.filter((x) => x > 0));
+      const big = gaps.filter((x) => x > g * 1.25).length;
+      if (g > 0 && big >= 2 && big < gaps.length * 0.7) {
+        ls.forEach((l, i) => {
+          const a = ls[i - 1];
+          isStart[i] = !a || a.page !== l.page || a.col !== l.col ? startsLikeAuthor(l.s) || isStart[i] : a.y! - l.y! > g * 1.25;
+        });
+        // changement de colonne ou de page : nouvelle référence seulement si la précédente semblait finie
+        ls.forEach((l, i) => {
+          const a = ls[i - 1];
+          if (a && (a.page !== l.page || a.col !== l.col)) isStart[i] = /[.)]\s*$/.test(a.s) && startsLikeAuthor(l.s);
+        });
+      }
+    }
+  }
+  // 5. à défaut : une ligne qui commence par un auteur, après une ligne terminée par un point
+  if (!isStart.some(Boolean)) {
+    // (« terminée » : point, parenthèse, ou adresse / DOI en fin de ligne, fréquent en APA)
+    const ended = (s: string) => /[.)]\s*$/.test(s) || /(?:https?:\/\/|doi:|10\.\d{4,9}\/)\S+$/i.test(s);
+    ls.forEach((l, i) => (isStart[i] = i === 0 || (ended(ls[i - 1].s) && startsLikeAuthor(l.s))));
+  }
+  isStart[0] = true;
+
+  const out: Chunk[] = [];
+  ls.forEach((l, i) => {
+    if (isStart[i]) {
+      const m = label(l.s);
+      const numbered = brackets >= 3 || seq >= 3;
+      out.push({ raw: m && numbered ? l.s.slice(m[0].length) : l.s, page: l.page, n: m && numbered ? +m[1] : undefined });
+    } else out[out.length - 1].raw = joinLine(out[out.length - 1].raw, l.s);
+  });
+  return out.filter((c) => c.raw.length > 12).slice(0, 800);
+}
+
+// ------------------------------------------------------------------ lecture d'une référence
+
+function parseEntry(raw: string, page: number, n?: number): RefEntry {
+  raw = raw.replace(/\s+/g, ' ').trim();
+  const doi = (raw.match(/doi\.org\/(10\.\d{4,9}\/\S+)/i)?.[1] ?? raw.match(DOI)?.[1])?.replace(/[.,;)\]]+$/, '');
+  const url = raw.match(/https?:\/\/\S+/)?.[0]?.replace(/[.,;)\]]+$/, '');
+  // l'année ne doit pas être prise dans un DOI, une adresse ou des pages
+  const clean = raw.replace(/https?:\/\/\S+/g, ' ').replace(new RegExp(DOI.source, 'gi'), ' ').replace(/\bdoi:\s*/gi, ' ');
+  const { authors, rest } = readAuthors(clean);
+  const yearIn = (s: string) => s.match(/\((?:[^()]*?\b)?((?:1[89]|20)\d{2})[a-z]?\)/) ?? s.match(/\b((?:1[89]|20)\d{2})[a-z]?\b/);
+  let year: string | undefined;
+  let body = rest.replace(/^[\s.,:;]+/, '');
+  // année juste après les auteurs : « (2020). » ou « 2020. »
+  const lead = body.match(/^\(?\s*((?:1[89]|20)\d{2})[a-z]?\s*\)?[.,:]?\s*/);
+  if (lead) {
+    year = lead[1];
+    body = body.slice(lead[0].length);
+  }
+  // titre : entre guillemets (IEEE, MLA), sinon la première phrase
+  let title: string | undefined;
+  let after = '';
+  const quoted = body.match(/^[^“"«‘]{0,6}[“"«‘]\s*([^”"»’]{6,}?)\s*[,.]?\s*[”"»’]\s*[,.]?\s*(.*)$/);
+  if (quoted) {
+    title = quoted[1];
+    after = quoted[2];
+  } else {
+    const end = body.search(/[.?!](?=\s+(?:[A-ZÀ-ÖØ-Þ(\d«“"]|in\s))/);
+    title = (end > 0 ? body.slice(0, end + (/[?!]/.test(body[end]) ? 1 : 0)) : body).trim();
+    after = end > 0 ? body.slice(end + 1).trim() : '';
+  }
+  // revue : jusqu'au volume, à la virgule ou à l'année
+  let journal: string | undefined = after
+    .replace(/^(?:in:?\s+)/i, '')
+    .split(/,|;|\(|\s(?=\d)|\.\s/)[0]
+    ?.replace(/\s*(?:vol|no|pp|p)\.?$/i, '')
+    .trim();
+  if (!journal || journal.length < 3 || /^(?:vol|pp?|no)\b/i.test(journal)) journal = undefined;
+  if (!year) year = yearIn(after)?.[1] ?? yearIn(clean)?.[1];
+  if (!authors.length && !quoted) {
+    // aucun nom reconnu : forme libre « Organisation. Titre. … »
+    const parts = clean.split(/\.\s+/);
+    return { n, raw, authors: parts.length > 2 ? [parts[0]] : [], year, title: parts.length > 2 ? parts[1] : parts[0], journal: parts.length > 2 ? parts[2]?.split(/,|\s(?=\d)/)[0] : undefined, doi, url, page };
+  }
+  return { n, raw, authors, year, title: title?.replace(/[\s.,:;]+$/, '') || undefined, journal, doi, url, page };
+}
+
+// ------------------------------------------------------------------ points d'entrée
+
+/** Version rapide, d'après le texte seul (aperçu des appels [n] au survol). */
 export function extractReferences(texts: PageText[]): RefEntry[] {
-  // repère la section de bibliographie (en partant de la fin)
-  let startPage = -1;
-  let startIdx = 0;
-  for (let i = texts.length - 1; i >= 0; i--) {
-    const m = HEAD.exec(texts[i].text);
-    if (m) {
-      startPage = i;
-      startIdx = m.index + m[0].length;
+  const lines = linesFromText(texts);
+  const start = findStart(lines);
+  if (start < 0) return [];
+  return segment(lines.slice(start)).map((c) => parseEntry(c.raw, c.page, c.n));
+}
+
+/** Version complète, d'après la mise en page : colonnes, retraits et espacements. */
+export async function extractReferencesFromPdf(pdf: PDFDocumentProxy, texts?: PageText[] | null): Promise<RefEntry[]> {
+  // on ne relit en détail que les pages à partir de celle qui contient le titre de la bibliographie
+  let from = 0;
+  if (texts) {
+    for (let i = texts.length - 1; i >= 0; i--) if (linesFromText([texts[i]]).some((l) => HEAD.test(l.s))) {
+      from = i;
       break;
     }
   }
-  if (startPage < 0) return [];
-  const lines: { s: string; page: number }[] = [];
-  for (let i = startPage; i < texts.length; i++) {
-    const txt = i === startPage ? texts[i].text.slice(startIdx) : texts[i].text;
-    for (const l of txt.split('\n')) if (l.trim()) lines.push({ s: l.trim(), page: i });
-  }
-  // découpe en entrées
-  const numbered = lines.filter((l) => /^\[\d+\]|^\d{1,3}\.\s+[A-ZÀ-Ý]/.test(l.s)).length >= 3;
-  const entries: { raw: string; page: number; n?: number }[] = [];
-  for (const l of lines) {
-    const num = l.s.match(/^\[(\d+)\]\s*|^(\d{1,3})\.\s+(?=[A-ZÀ-Ý])/);
-    const authorStart = /^[A-ZÀ-Ý][A-Za-zÀ-ÿ'’-]+,\s+(?:[A-ZÀ-Ý]\.|[A-ZÀ-Ý][a-zà-ÿ]+)/.test(l.s);
-    const bracket = /^\[\d+\]/.test(l.s);
-    if (bracket || (numbered && num) || (!numbered && authorStart && entries.length && /[.)]\s*$/.test(entries[entries.length - 1].raw))) {
-      entries.push({ raw: num ? l.s.slice(num[0].length) : l.s, page: l.page, n: num ? +(num[1] ?? num[2]) : undefined });
-    } else if (!entries.length && (authorStart || num)) {
-      entries.push({ raw: num ? l.s.slice(num[0].length) : l.s, page: l.page, n: num ? +(num[1] ?? num[2]) : undefined });
-    } else if (entries.length) {
-      const last = entries[entries.length - 1];
-      last.raw = last.raw.replace(/-$/, '') + (last.raw.endsWith('-') ? '' : ' ') + l.s;
-    }
-    if (entries.length > 500) break;
-  }
-  return entries.map((e) => parseEntry(e.raw, e.page, e.n));
-}
-
-function parseEntry(raw: string, page: number, n?: number): RefEntry {
-  const doi = raw.match(DOI)?.[1];
-  const url = raw.match(/https?:\/\/\S+/)?.[0];
-  const yearM = raw.match(/\(?((?:19|20)\d{2})[a-z]?\)?/);
-  const year = yearM?.[1];
-  let authors: string[] = [];
-  let title: string | undefined;
-  let journal: string | undefined;
-  const quoted = raw.match(/[“"«]\s*([^”"»]{8,})\s*[”"»]/);
-  if (yearM && yearM.index! > 0) {
-    const before = raw.slice(0, yearM.index).replace(/[.(,\s]+$/, '');
-    authors = before.split(/\s*(?:;|,?\s+(?:and|et|&)\s+|(?<=\.),\s+)\s*/).map((a) => a.trim()).filter((a) => a.length > 1 && a.length < 60);
-    const after = raw.slice(yearM.index! + yearM[0].length).replace(/^[).,:\s]+/, '');
-    const parts = after.split(/\.\s+/);
-    title = quoted?.[1] ?? parts[0]?.trim();
-    journal = parts[1]?.replace(/[,;]?\s*\d.*$/, '').trim() || undefined;
-  } else if (quoted) {
-    title = quoted[1];
-    authors = raw.slice(0, quoted.index).split(/,|;| and | et /).map((a) => a.trim()).filter((a) => a.length > 1 && a.length < 60).slice(0, 8);
-  } else {
-    const parts = raw.split(/\.\s+/);
-    authors = (parts[0] ?? '').split(/,|;| and | et /).map((a) => a.trim()).filter((a) => a.length > 1 && a.length < 40).slice(0, 8);
-    title = parts[1];
-  }
-  return { n, raw, authors, year, title: title?.replace(/[.,]$/, ''), journal, doi, url, page };
+  const lines = await linesFromPdf(pdf, from);
+  const start = findStart(lines);
+  if (start < 0) return texts ? extractReferences(texts) : [];
+  return segment(lines.slice(start)).map((c) => parseEntry(c.raw, c.page, c.n));
 }
 
 const esc = (s = '') => s.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
