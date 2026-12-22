@@ -441,8 +441,12 @@ button.rec { color: var(--danger); animation: pulse 1.2s infinite; }
 .recent { width: 100%; max-width: 980px; display: flex; flex-direction: column; gap: 8px; }
 .recent .row { justify-content: space-between; }
 .recent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
-.recent-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; white-space: normal; background: var(--panel); padding: 10px 12px; border-radius: 10px; }
-.recent-grid button b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.recent-card { position: relative; display: flex; }
+.recent-card .recent-open { flex: 1; min-width: 0; padding-right: 34px; }
+.recent-close { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border-radius: 999px; background: transparent; border-color: transparent; color: var(--muted); font-size: 13px; line-height: 1; }
+.recent-close:hover, .recent-close:focus-visible { background: var(--border); color: var(--text, inherit); }
+.recent-grid .recent-open { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; white-space: normal; background: var(--panel); padding: 10px 12px; border-radius: 10px; }
+.recent-grid .recent-open b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .recent-grid small { color: var(--muted); font-size: 11.5px; }
 .due-banner { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; padding: 10px; border-radius: 10px; }
 .rail { overflow-y: auto; }

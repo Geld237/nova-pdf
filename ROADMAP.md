@@ -44,6 +44,9 @@ Section Partager simplifiée et fiable : envoi du PDF par le menu de partage du 
 ### v1.6.1
 Mode présentation plus simple à quitter : bouton « Quitter » toujours visible (même au toucher), Échap quitte aussi depuis la vue présentateur. Les deux fenêtres se ferment ensemble : fermer la fenêtre du public termine la présentation, et la fenêtre du public se ferme d’elle-même quand la présentation s’arrête, que l’onglet est rechargé ou que l’application est quittée (y compris dans l’application de bureau).
 
+### v1.6.2
+Accueil : une croix à droite de chaque document « Récemment ouverts » le retire de la liste en un clic. Le document reste dans la bibliothèque et revient dans la liste s’il est rouvert.
+
 ## Prochaines idées 💡
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne

@@ -2386,6 +2386,23 @@ export default function App() {
   );
 }
 
+const HIDDEN_RECENT = 'nova:recent-hidden';
+/** Documents retirés de « Récemment ouverts » : identifiant → date d'ouverture au moment du retrait. */
+const readHiddenRecent = (): Record<string, number> => {
+  try {
+    return JSON.parse(localStorage.getItem(HIDDEN_RECENT) || '{}');
+  } catch {
+    return {};
+  }
+};
+const writeHiddenRecent = (h: Record<string, number>) => {
+  try {
+    localStorage.setItem(HIDDEN_RECENT, JSON.stringify(h));
+  } catch {
+    /* stockage indisponible */
+  }
+};
+
 function Welcome({
   onOpen, onDemo, onScan, onLibrary, onStudy, onItemMenu,
 }: {
@@ -2399,7 +2416,11 @@ function Welcome({
   const [recent, setRecent] = useState<LibItem[]>([]);
   const [due, setDue] = useState(0);
   useEffect(() => {
-    const load = () => listLibrary().then((l) => setRecent(l.slice(0, 6)));
+    // les documents retirés de cette liste (croix) restent dans la bibliothèque ; ils reviennent s'ils sont rouverts
+    const load = () => listLibrary().then((l) => {
+      const hidden = readHiddenRecent();
+      setRecent(l.filter((x) => !(hidden[x.id] >= x.openedAt)).slice(0, 6));
+    });
     load();
     window.addEventListener('nova:library-changed', load);
     allDecks().then((ds) => setDue(ds.reduce((n, d) => n + dueCards(d).length, 0)));
@@ -2439,11 +2460,26 @@ function Welcome({
               </div>
               <div className="recent-grid">
                 {recent.map((r) => (
-                  <button key={r.id} onClick={() => onLibrary(r.id)} onContextMenu={(e) => onItemMenu(e, r)} title={`${r.name} — clic droit pour plus d'options`}>
-                    <span>📄</span>
-                    <b>{r.name}</b>
-                    <small>{r.pages} p. · {new Date(r.openedAt).toLocaleDateString('fr-FR')}</small>
-                  </button>
+                  <div key={r.id} className="recent-card">
+                    <button className="recent-open" onClick={() => onLibrary(r.id)} onContextMenu={(e) => onItemMenu(e, r)} title={`${r.name} — clic droit pour plus d'options`}>
+                      <span>📄</span>
+                      <b>{r.name}</b>
+                      <small>{r.pages} p. · {new Date(r.openedAt).toLocaleDateString('fr-FR')}</small>
+                    </button>
+                    <button
+                      className="recent-close"
+                      title="Retirer de cette liste (le document reste dans la bibliothèque)"
+                      aria-label={`Retirer ${r.name} des documents récents`}
+                      onClick={() => {
+                        writeHiddenRecent({ ...readHiddenRecent(), [r.id]: r.openedAt });
+                        setRecent((l) => l.filter((x) => x.id !== r.id));
+                        // la liste se complète avec le document suivant
+                        window.dispatchEvent(new Event('nova:library-changed'));
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
                 ))}
               </div>
             </>
