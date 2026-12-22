@@ -71,8 +71,8 @@ export async function recognizeHandwriting(canvas: HTMLCanvasElement, ai: AiSett
   } catch (e) {
     if (mode === 'latex') throw e; // pas d'OCR possible pour les formules
   }
-  const { createWorker } = await import('tesseract.js');
-  const w = await createWorker(lang, 1);
+  const { ocrWorker } = await import('./pdf/ocr');
+  const w = await ocrWorker(lang);
   try {
     const { data } = await w.recognize(canvas);
     return data.text.replace(/\s+/g, ' ').trim();

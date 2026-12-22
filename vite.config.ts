@@ -3,6 +3,32 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import type { Plugin } from 'vite';
+
+/* Moteur d'OCR (tesseract.js) livré avec l'application : la reconnaissance de texte ne dépend plus
+   d'un serveur externe pour son moteur. Seules les données de langue sont téléchargées, une fois. */
+const OCR_FILES: Record<string, string> = {
+  'ocr/worker.min.js': 'node_modules/tesseract.js/dist/worker.min.js',
+  'ocr/tesseract-core-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',
+  'ocr/tesseract-core-simd-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+  'ocr/tesseract-core-relaxedsimd-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js',
+};
+function ocrEngine(): Plugin {
+  return {
+    name: 'nova-ocr-engine',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const key = Object.keys(OCR_FILES).find((k) => req.url?.split('?')[0].endsWith('/' + k));
+        if (!key) return next();
+        res.setHeader('Content-Type', 'text/javascript');
+        res.end(readFileSync(new URL(OCR_FILES[key], import.meta.url)));
+      });
+    },
+    generateBundle() {
+      for (const [fileName, src] of Object.entries(OCR_FILES)) this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL(src, import.meta.url)) });
+    },
+  };
+}
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 let commit = process.env.GITHUB_SHA ?? '';
@@ -22,6 +48,7 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    ocrEngine(),
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
@@ -51,9 +78,11 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,mjs,wasm,woff2}', '**/*-latin-{400,700}-{normal,italic}-*.woff'],
         // Les moteurs d'IA (plusieurs Mo) ne sont téléchargés que si on utilise l'IA
-        globIgnores: ['**/wllama-*.wasm', '**/lib-*.js'],
+        // (de même pour le moteur d'OCR, au premier usage de la reconnaissance de texte)
+        globIgnores: ['**/wllama-*.wasm', '**/lib-*.js', 'ocr/**'],
         runtimeCaching: [
           { urlPattern: /\/assets\/(wllama-.*\.wasm|lib-.*\.js)$/, handler: 'CacheFirst', options: { cacheName: 'nova-ai-engines' } },
+          { urlPattern: /\/ocr\/[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'nova-ocr-engine' } },
         ],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
       },

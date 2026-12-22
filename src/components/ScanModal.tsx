@@ -7,8 +7,8 @@ import { isCapacitor } from '../platform';
 /** Scanner : photo → détection des bords → coins ajustables → redressement → filtre → PDF. */
 /** Nom de fichier tiré du contenu (facture, ticket, relevé, sinon première ligne). */
 async function smartName(dataUrl: string): Promise<string | undefined> {
-  const { createWorker } = await import('tesseract.js');
-  const w = await createWorker('fra+eng', 1);
+  const { ocrWorker } = await import('../pdf/ocr');
+  const w = await ocrWorker('fra+eng');
   try {
     const { data } = await w.recognize(dataUrl);
     const { extractInvoice } = await import('../insights');

@@ -16,6 +16,72 @@ export interface OcrPage {
   words: OcrWord[];
 }
 
+type Logger = (m: { status: string; progress: number }) => void;
+type TessWorker = Awaited<ReturnType<typeof import('tesseract.js')['createWorker']>>;
+
+/** Serveur de secours pour les données de langue si le serveur habituel est injoignable. */
+const LANG_MIRROR = 'https://tessdata.projectnaptha.com/4.0.0';
+
+/**
+ * Crée un moteur d'OCR. Le moteur est livré avec l'application (dossier ocr/) ; seules les données
+ * de langue sont téléchargées, une fois, puis gardées par le navigateur. Si rien ne se passe pendant
+ * 45 s (serveur injoignable, hors connexion), on essaie le serveur de secours, puis on abandonne avec
+ * un message clair au lieu de rester bloqué.
+ */
+export async function ocrWorker(lang: string, logger?: Logger): Promise<TessWorker> {
+  const { createWorker } = await import('tesseract.js');
+  const base = new URL('ocr/', document.baseURI).href;
+  const attempt = (langPath?: string) =>
+    new Promise<TessWorker>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout>;
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => reject(new Error('délai dépassé')), 45_000);
+      };
+      arm();
+      createWorker(lang, 1, {
+        workerPath: `${base}worker.min.js`,
+        corePath: base,
+        ...(langPath ? { langPath } : {}),
+        logger: (m: { status: string; progress: number }) => {
+          arm();
+          logger?.(m);
+        },
+        errorHandler: (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))),
+      })
+        .then((w) => {
+          clearTimeout(timer);
+          resolve(w);
+        })
+        .catch((e) => {
+          clearTimeout(timer);
+          reject(e);
+        });
+    });
+  try {
+    return await attempt();
+  } catch {
+    try {
+      return await attempt(LANG_MIRROR);
+    } catch {
+      throw new Error(
+        'la reconnaissance de texte n’a pas pu démarrer : les données de la langue choisie n’ont pas pu être téléchargées. Vérifiez la connexion Internet (nécessaire une seule fois par langue), puis réessayez.',
+      );
+    }
+  }
+}
+
+/** Libellés lisibles des étapes de tesseract.js. */
+const STEP: Record<string, string> = {
+  'loading tesseract core': 'Chargement du moteur…',
+  'initializing tesseract': 'Démarrage du moteur…',
+  'initialized tesseract': 'Moteur prêt',
+  'loading language traineddata': 'Téléchargement des données de langue (une seule fois)…',
+  'loading language traineddata (from cache)': 'Chargement des données de langue…',
+  'initializing api': 'Préparation…',
+  'initialized api': 'Prêt',
+};
+
 /**
  * OCR local (tesseract.js, WebAssembly). Les données de langue sont
  * téléchargées une seule fois puis mises en cache par le navigateur.
@@ -26,14 +92,12 @@ export async function ocrPages(
   lang: string,
   onProgress: (msg: string, ratio: number) => void,
 ): Promise<OcrPage[]> {
-  const { createWorker } = await import('tesseract.js');
   let current = 0;
-  const worker = await createWorker(lang, 1, {
-    logger: (m) => {
-      if (m.status === 'recognizing text')
-        onProgress(`Page ${pages[current] + 1} : reconnaissance…`, (current + m.progress) / pages.length);
-      else onProgress(m.status, current / pages.length);
-    },
+  onProgress('Chargement du moteur…', 0);
+  const worker = await ocrWorker(lang, (m) => {
+    if (m.status === 'recognizing text')
+      onProgress(`Page ${pages[current] + 1} / ${pages.length} : reconnaissance…`, (current + m.progress) / pages.length);
+    else onProgress(`${STEP[m.status] ?? m.status}${m.progress > 0 && m.progress < 1 ? ` ${Math.round(m.progress * 100)} %` : ''}`, current / pages.length);
   });
   const scale = 2.5;
   const out: OcrPage[] = [];

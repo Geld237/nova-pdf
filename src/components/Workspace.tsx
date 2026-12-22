@@ -7,6 +7,7 @@ import { openPdf, renderPageToCanvas, type PDFDocumentProxy } from '../pdf/engin
 import { baseName, download, extractPages, mergePdfs, reorderPages, splitPdf } from '../pdf/tools';
 import { PAGE_SIZES, cropPages, nUp } from '../pdf/advanced';
 import { Thumb } from './Thumb';
+import { zipSync } from 'fflate';
 import { OrganizePanel } from './OrganizePanel';
 import type { DocCtx } from './ToolsPanel';
 import { BatchWS } from './BatchWS';
@@ -77,11 +78,12 @@ function SplitWS({ ctx }: { ctx: DocCtx }) {
     setBusy(true);
     try {
       const parts = await splitPdf(await ctx.getBytes(), groups);
-      parts.forEach((b, i) => {
-        const name = `${baseName(ctx.name)}-partie${i + 1}.pdf`;
-        if (open) ctx.openNew(b, name);
-        else download(b, name);
-      });
+      const names = parts.map((_, i) => `${baseName(ctx.name)}-partie${i + 1}.pdf`);
+      if (open) parts.forEach((b, i) => ctx.openNew(b, names[i]));
+      // plusieurs fichiers : une seule archive, sinon le navigateur bloque les téléchargements multiples
+      // (et l'application de bureau demanderait où enregistrer chaque morceau)
+      else if (parts.length > 1) download(zipSync(Object.fromEntries(parts.map((b, i) => [names[i], b]))), `${baseName(ctx.name)}-parties.zip`, 'application/zip');
+      else download(parts[0], names[0]);
       ctx.notify(`${parts.length} fichier(s) créé(s).`);
     } finally {
       setBusy(false);

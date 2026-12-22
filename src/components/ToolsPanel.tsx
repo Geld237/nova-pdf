@@ -353,7 +353,10 @@ export function ToolsPanel({ ctx }: { ctx: DocCtx }) {
         <button
           onClick={wrap('OCR', async () => {
             const pages = ocrScope === 'all' ? Array.from({ length: ctx.numPages }, (_, i) => i) : [ctx.currentPage];
-            const res = await ocrPages(ctx.pdf, pages, ocrLang, (msg, r) => setOcrProgress({ msg, r }));
+            const res = await ocrPages(ctx.pdf, pages, ocrLang, (msg, r) => setOcrProgress({ msg, r })).catch((e) => {
+              setOcrProgress(null);
+              throw e;
+            });
             setOcrText(res.map((r) => `--- Page ${r.page + 1} ---\n${r.text}`).join('\n\n'));
             const bytes = await makeSearchable(await ctx.getBytes(), ctx.pdf, res);
             await ctx.replace(bytes, 'Couche de texte OCR ajoutée');

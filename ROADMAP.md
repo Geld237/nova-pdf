@@ -50,6 +50,9 @@ Accueil : une croix à droite de chaque document « Récemment ouverts » le ret
 ### v1.6.3
 Analyse de la bibliographie réécrite : lecture d’après la mise en page (deux colonnes, retrait négatif, espacement), en-têtes et pieds de page écartés, titres de section plus variés (« References and Notes », « Références : », « Literatur »…). Auteurs, année, titre, revue et DOI reconnus dans les styles APA, IEEE, Vancouver, Nature, Chicago et les normes françaises ; DOI coupés en fin de ligne recollés. La liste affiche maintenant titre, auteurs, revue et année.
 
+### v1.6.4
+Revue de tous les outils. OCR : le moteur de reconnaissance est livré avec l’application (seules les données de langue sont téléchargées, une fois, avec un serveur de secours) ; progression en français et message clair en cas d’échec au lieu d’un blocage silencieux. Découper : plusieurs morceaux sont réunis dans une seule archive .zip au lieu de déclencher un téléchargement par fichier.
+
 ## Prochaines idées 💡
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne
