@@ -73,9 +73,27 @@ export async function hasSecondScreen(): Promise<boolean> {
 }
 
 let audienceWin: Window | null = null;
+/* Chaque ouverture ou fermeture voulue change de « génération » : la surveillance d'une ancienne fenêtre
+   ne déclenche donc rien quand c'est l'application qui la ferme ou la remplace. */
+let gen = 0;
+let watch: ReturnType<typeof setInterval> | null = null;
+const stopWatch = () => {
+  if (watch) clearInterval(watch);
+  watch = null;
+};
 
-/** Ouvre la fenêtre public sur l'écran `target` (plein écran), ou une fenêtre ordinaire si aucun écran n'est donné. */
-export async function openAudience(target: ScreenInfo | null): Promise<boolean> {
+/** Ouvre la fenêtre public sur l'écran `target` (plein écran), ou une fenêtre ordinaire si aucun écran n'est donné.
+ *  `onClosed` est appelé si quelqu'un ferme cette fenêtre lui-même (croix, Alt+F4…). */
+export async function openAudience(target: ScreenInfo | null, onClosed?: () => void): Promise<boolean> {
+  const my = ++gen;
+  stopWatch();
+  const closedByUser = () => {
+    if (my === gen) {
+      gen++;
+      stopWatch();
+      onClosed?.();
+    }
+  };
   if (isTauri) {
     try {
       const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
@@ -98,6 +116,7 @@ export async function openAudience(target: ScreenInfo | null): Promise<boolean> 
           }
           res(true);
         });
+        w.once('tauri://destroyed', closedByUser);
         w.once('tauri://error', () => res(false));
       });
     } catch {
@@ -114,6 +133,10 @@ export async function openAudience(target: ScreenInfo | null): Promise<boolean> 
     } catch {
       /* navigateur restrictif */
     }
+  }
+  if (audienceWin) {
+    const win = audienceWin;
+    watch = setInterval(() => win.closed && closedByUser(), 700);
   }
   return !!audienceWin;
 }
@@ -140,6 +163,8 @@ export async function moveAudience(target: ScreenInfo) {
 }
 
 export async function closeAudience() {
+  gen++;
+  stopWatch();
   if (isTauri) {
     try {
       const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
@@ -198,3 +223,18 @@ export function openChannel(onMessage: (m: unknown) => void): Channel {
 import { get, set } from 'idb-keyval';
 export const putPresentDoc = (bytes: Uint8Array) => set('nova:present-doc', bytes);
 export const getPresentDoc = () => get<Uint8Array>('nova:present-doc');
+
+/** Ferme la fenêtre courante (utilisé par la fenêtre public) : dans l'application de bureau,
+ *  window.close() ne ferme pas une fenêtre Tauri, il faut passer par son API. */
+export async function closeThisWindow() {
+  if (isTauri) {
+    try {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      await getCurrentWindow().close();
+      return;
+    } catch {
+      /* on tente quand même la méthode du navigateur */
+    }
+  }
+  window.close();
+}

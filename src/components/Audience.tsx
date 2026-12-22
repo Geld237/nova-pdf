@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { openPdf, type PDFDocumentProxy } from '../pdf/engine';
-import { getPresentDoc, openChannel } from '../present';
+import { closeThisWindow, getPresentDoc, openChannel } from '../present';
 import { isTauri } from '../platform';
 import { TimerOverlay, type TimerState } from './PublicTimer';
 
@@ -12,7 +12,12 @@ export type PresentMsg =
   | { type: 'doc' } // le document est dans le stockage local (getPresentDoc)
   | { type: 'key'; key: string } // touche / clic reçu par la fenêtre public (télécommande, clavier)
   | { type: 'state'; page: number; blank: 'black' | 'white' | null; laser: [number, number] | null; ink: [number, number][][]; timer?: TimerState }
+  | { type: 'ping' } // la vue présentateur est toujours là
   | { type: 'close' };
+
+/** Sans nouvelles de la vue présentateur pendant ce délai, la fenêtre public se ferme toute seule
+ *  (onglet rechargé, application quittée…). Assez long pour tolérer le ralentissement des fenêtres en arrière-plan. */
+const ORPHAN_MS = 90_000;
 
 export const PRESENT_CHANNEL = 'nova-present';
 
@@ -28,8 +33,10 @@ export function Audience() {
   useEffect(() => {
     document.title = 'Nova PDF — Présentation';
     let loaded = false;
+    let lastSeen = Date.now();
     const ch = openChannel(async (raw) => {
       const m = raw as PresentMsg;
+      lastSeen = Date.now();
       if (m.type === 'doc' && !loaded) {
         const bytes = await getPresentDoc();
         if (bytes) {
@@ -37,12 +44,13 @@ export function Audience() {
           setPdf(await openPdf(bytes, () => null));
         }
       } else if (m.type === 'state') setSt(m);
-      else if (m.type === 'close') window.close();
+      else if (m.type === 'close') closeThisWindow();
     });
     chRef.current = ch;
     // on se signale tant que le document n'est pas arrivé
     const hello = setInterval(() => !loaded && ch.post({ type: 'ready' } satisfies PresentMsg), 700);
     ch.post({ type: 'ready' } satisfies PresentMsg);
+    const orphan = setInterval(() => Date.now() - lastSeen > ORPHAN_MS && closeThisWindow(), 5000);
     const r = () => setSize({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener('resize', r);
     // une télécommande ou le clavier branché sur cet écran pilote aussi la présentation
@@ -57,6 +65,7 @@ export function Audience() {
     fs();
     return () => {
       clearInterval(hello);
+      clearInterval(orphan);
       ch.close();
       window.removeEventListener('resize', r);
       window.removeEventListener('keydown', key);

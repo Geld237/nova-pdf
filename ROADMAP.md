@@ -41,6 +41,9 @@ Modification du texte par paragraphe entier (Alt + clic pour une seule ligne), a
 ## v1.6 — disponible ✅
 Section Partager simplifiée et fiable : envoi du PDF par le menu de partage du système (AirDrop, WhatsApp, e-mail, Drive), demande de signature, ouverture de Nova sur un autre appareil par QR code. Les fonctions de liaison directe entre appareils (connexion par code, classe, lecture éphémère, télécommande, continuité, relecture en direct, synchronisation directe) sont retirées : sans serveur dédié, elles n'étaient pas assez fiables, surtout sur iPhone et en 4G.
 
+### v1.6.1
+Mode présentation plus simple à quitter : bouton « Quitter » toujours visible (même au toucher), Échap quitte aussi depuis la vue présentateur. Les deux fenêtres se ferment ensemble : fermer la fenêtre du public termine la présentation, et la fenêtre du public se ferme d’elle-même quand la présentation s’arrête, que l’onglet est rechargé ou que l’application est quittée (y compris dans l’application de bureau).
+
 ## Prochaines idées 💡
 - [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
 - [ ] Word / Excel / PowerPoint → PDF hors ligne

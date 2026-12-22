@@ -400,6 +400,13 @@ button.rec { color: var(--danger); animation: pulse 1.2s infinite; }
 .blank-screen { position: fixed; inset: 0; z-index: 4; } .blank-screen.black { background: #000; } .blank-screen.white { background: #fff; }
 .pres-hud { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; background: rgb(20 20 24 / 0.75); color: #fff; padding: 6px 10px; border-radius: 999px; opacity: 0.25; transition: opacity 0.2s; z-index: 5; }
 .pres-hud:hover { opacity: 1; }
+/* bouton Quitter toujours présent (même barre masquée avec H), bien visible au toucher */
+.pres-quit { position: fixed; top: 12px; right: 12px; z-index: 6; background: rgb(20 20 24 / 0.75); color: #fff; border: 0; border-radius: 999px; padding: 8px 14px; font-size: 14px; opacity: 0.35; transition: opacity 0.2s; cursor: pointer; }
+.pres-quit:hover, .pres-quit:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .pres-hud { opacity: 0.85; }
+  .pres-quit { opacity: 0.85; padding: 10px 16px; font-size: 16px; }
+}
 .pres-hud button { background: transparent; color: #fff; border-color: transparent; }
 .pres-hud button.active { background: rgb(255 255 255 / 0.15); color: #fff; }
 .podcast-script { max-height: 260px; overflow: auto; font-size: 13px; border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 10px; }

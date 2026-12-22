@@ -68,12 +68,16 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     };
   }, []);
+  // toujours la page et la fonction de sortie à jour, pour les rappels asynchrones (fenêtre public fermée…)
+  const exitRef = useRef(() => onExit(page));
+  exitRef.current = () => onExit(page);
   useEffect(() => {
-    // en mode simple, sortir du plein écran = quitter ; en vue présentateur on reste
-    const onFs = () => !document.fullscreenElement && !presenter && !switching.current && onExit(page);
+    // sortir du plein écran (Échap) = quitter, en mode simple comme en vue présentateur ;
+    // sauf pendant l'ouverture de la fenêtre public, qui peut faire perdre le plein écran un instant
+    const onFs = () => !document.fullscreenElement && !switching.current && exitRef.current();
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
-  }, [presenter, page, onExit]);
+  }, []);
 
   // ---- vue présentateur : canal vers la fenêtre public ----
   /** Vue présentateur (comme PowerPoint) : diapositives en plein écran sur l'autre écran, console ici. */
@@ -92,7 +96,8 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
     // écran du public : un autre que celui de cette fenêtre (de préférence pas l'écran principal)
     const other = scr.find((x) => !x.current && !x.primary) ?? scr.find((x) => !x.current) ?? null;
     setAudScreen(other);
-    const ok = await openAudience(other);
+    // si quelqu'un ferme la fenêtre public lui-même, on quitte la présentation : jamais une fenêtre seule ouverte
+    const ok = await openAudience(other, () => exitRef.current());
     setPresenter(true);
     setT0(Date.now());
     if (!ok) alertOnce();
@@ -119,14 +124,26 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
   };
   const [popupBlocked, setPopupBlocked] = useState(false);
   const alertOnce = () => setPopupBlocked(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const shutdown = () => {
       chan.current?.post({ type: 'close' } satisfies PresentMsg);
-      chan.current?.close();
       closeAudience();
-    },
-    [],
-  );
+    };
+    // onglet fermé ou rechargé, application quittée : la fenêtre public se ferme aussi
+    window.addEventListener('pagehide', shutdown);
+    return () => {
+      window.removeEventListener('pagehide', shutdown);
+      shutdown();
+      chan.current?.close();
+      chan.current = null;
+    };
+  }, []);
+  // signe de vie régulier : sans lui, la fenêtre public finit par se fermer seule
+  useEffect(() => {
+    if (!presenter) return;
+    const t = setInterval(() => chan.current?.post({ type: 'ping' } satisfies PresentMsg), 3000);
+    return () => clearInterval(t);
+  }, [presenter]);
   useEffect(() => {
     chan.current?.post({ type: 'state', page, blank, laser: laser ? rpos : null, ink: ink[page] ?? [], timer: qTimer } satisfies PresentMsg);
   }, [page, blank, laser, rpos, ink, presenter, qTimer]);
@@ -345,7 +362,7 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
           </div>
           {popupBlocked && (
             <p className="pv-warn">
-              La fenêtre du public n’a pas pu s’ouvrir (fenêtres surgissantes bloquées ?). <button onClick={() => openAudience(audScreen).then((ok) => setPopupBlocked(!ok))}>Réessayer</button>
+              La fenêtre du public n’a pas pu s’ouvrir (fenêtres surgissantes bloquées ?). <button onClick={() => openAudience(audScreen, () => exitRef.current()).then((ok) => setPopupBlocked(!ok))}>Réessayer</button>
             </p>
           )}
           <div className="pv-row">
@@ -368,6 +385,9 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
   return (
     <div ref={root} className="presentation">
       {slide}
+      <button className="pres-quit" onPointerDown={(e) => e.stopPropagation()} onClick={() => onExit(page)} title="Quitter la présentation (Échap)" aria-label="Quitter la présentation">
+        ✕ Quitter
+      </button>
       {grid && <SlideGrid pdf={pdf} current={page} onPick={(i) => { go(i); setGrid(false); }} onClose={() => setGrid(false)} />}
       <TimerOverlay t={qTimer} />
       {timerPop && (
