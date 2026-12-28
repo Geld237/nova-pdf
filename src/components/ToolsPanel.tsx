@@ -15,6 +15,7 @@ import { PiiTool } from './PiiTool';
 import { RefsTool } from './RefsTool';
 import { MoreTools } from './MoreTools';
 import { ProTools } from './ProTools';
+import { NewTools } from './NewTools';
 import { AgentBox } from './AgentBox';
 import { ExtensionTiles, ExtensionsSection } from './ExtensionsUI';
 import { Thumb } from './Thumb';
@@ -80,12 +81,14 @@ const CATALOG: { group: string; items: { id: string; label: string; icon: IconNa
       { id: '#nup', label: 'Pages par feuille', icon: 'grid', color: ['#a28bff', '#7a5af8'], keywords: 'imposition' },
       { id: 'resize', label: 'Format des pages', icon: 'resize', color: ['#da8fff', '#af52de'], keywords: 'a4 letter taille' },
       { id: '#crop', label: 'Recadrer', icon: 'crop', color: ['#ff6b9a', '#ff2d55'], keywords: 'rogner marges' },
+      { id: 'booklet', label: 'Livret', icon: 'booklet', color: ['#ffb340', '#c97a00'], keywords: 'cahier brochure imposition plier imprimer recto verso' },
+      { id: 'halves', label: 'Couper en deux', icon: 'halves', color: ['#64d2ff', '#0a84ff'], keywords: 'scan double page couper moitié séparer' },
     ],
   },
   {
     group: 'Créer et convertir',
     items: [
-      { id: 'create', label: 'Créer un PDF', icon: 'create', color: ['#5fe07a', '#34c759'], keywords: 'images vierge texte' },
+      { id: 'create', label: 'Créer un PDF', icon: 'create', color: ['#5fe07a', '#34c759'], keywords: 'images vierge texte word docx excel xlsx powerpoint pptx odt html page web markdown convertir en pdf' },
       { id: '@scan', label: 'Scanner', icon: 'scan', color: ['#8e8e93', '#636366'], keywords: 'caméra photo' },
       { id: 'convert', label: 'Convertir', icon: 'convert', color: ['#ff6961', '#ff3b30'], keywords: 'word docx html images excel xlsx tableau powerpoint pptx' },
       { id: 'export', label: 'Exporter', icon: 'export', color: ['#64d2ff', '#32ade6'], keywords: 'png jpg texte markdown' },
@@ -102,6 +105,7 @@ const CATALOG: { group: string; items: { id: string; label: string; icon: IconNa
       { id: 'authenticity', label: 'Authenticité', icon: 'shield', color: ['#5e5ce6', '#3634a3'], keywords: 'falsification fraude vérifier signature qr empreinte faux retouche' },
       { id: 'traced', label: 'Copies tracées', icon: 'shield', color: ['#ff6482', '#d70040'], keywords: 'fuite destinataire filigrane invisible traçage confidentiel' },
       { id: 'pdfa', label: 'PDF/A (archivage)', icon: 'archive', color: ['#c69c6d', '#8a6a46'], keywords: 'archive norme iso long terme' },
+      { id: 'conformance', label: 'Vérifier PDF/A et PDF/UA', icon: 'conform', color: ['#30d158', '#1f7a3a'], keywords: 'conformité valider vérifier accessibilité norme verapdf' },
       { id: 'pii', label: 'Anonymiser', icon: 'pii', color: ['#48484a', '#1c1c1e'], keywords: 'données personnelles caviarder rgpd' },
       { id: 'meta', label: 'Propriétés', icon: 'meta', color: ['#aeaeb2', '#636366'], keywords: 'métadonnées auteur titre' },
     ],
@@ -110,6 +114,8 @@ const CATALOG: { group: string; items: { id: string; label: string; icon: IconNa
     group: 'Optimiser et analyser',
     items: [
       { id: 'invoices', label: 'Factures → compta', icon: 'receipt', color: ['#34c759', '#248a3d'], keywords: 'facture relevé bancaire ticket dépense comptabilité tva excel' },
+      { id: 'facturx', label: 'Facture électronique', icon: 'receipt', color: ['#0a84ff', '#0040dd'], keywords: 'factur-x zugferd facturation électronique xml en16931 valider 2026' },
+      { id: 'grayscale', label: 'Niveaux de gris', icon: 'gray', color: ['#aeaeb2', '#48484a'], keywords: 'noir et blanc gris imprimer encre couleur' },
       { id: 'extensions', label: 'Extensions', icon: 'tools', color: ['#8e8e93', '#48484a'], keywords: 'plugin module ajouter outil script api' },
       { id: '#batch', label: 'Traitement par lots', icon: 'tools', color: ['#ff9f0a', '#ff6a00'], keywords: 'lot batch plusieurs fichiers masse zip' },
       { id: 'compress', label: 'Compresser', icon: 'compress', color: ['#66d47e', '#30b94d'], keywords: 'réduire taille' },
@@ -476,6 +482,7 @@ export function ToolsPanel({ ctx }: { ctx: DocCtx }) {
 
       <MoreTools ctx={ctx} outline={ctx.outline} run={wrap} />
       <ProTools ctx={ctx} run={wrap} />
+      <NewTools ctx={ctx} run={wrap} />
       <ExtensionsSection />
     </div>
     </ToolNav.Provider>

@@ -11,6 +11,7 @@ import { protectPdf, unlockPdf, type Permissions } from '../pdf/security';
 import { writeFields } from '../pdf/forms';
 import { baseName, download, imagesToPdf, optimize } from '../pdf/tools';
 import { pdfToDocxRich, pdfToPptx, pdfToXlsx } from '../pdf/convertPlus';
+import { OFFICE_ACCEPT, fileToPdf, urlToPdf } from '../pdf/office';
 import type { OutlineItem } from '../types';
 import type { DocCtx } from './ToolsPanel';
 
@@ -34,6 +35,7 @@ export function MoreTools({ ctx, outline, run }: { ctx: DocCtx; outline: Outline
   // création
   const [blank, setBlank] = useState({ count: 1, size: 'A4' });
   const [plain, setPlain] = useState('');
+  const [webUrl, setWebUrl] = useState('');
   // sécurité
   const [pw, setPw] = useState({ user: '', owner: '' });
   const [perms, setPerms] = useState<Permissions>({ printing: true, modifying: false, copying: false, annotating: true, fillingForms: true, documentAssembly: false });
@@ -77,7 +79,22 @@ export function MoreTools({ ctx, outline, run }: { ctx: DocCtx; outline: Outline
           <textarea rows={4} value={plain} onChange={(e) => setPlain(e.target.value)} placeholder="Collez ou tapez un texte…" />
         </label>
         <button disabled={!plain.trim()} onClick={run('Création', async () => ctx.openNew(await textToPdf(plain, 'Texte'), 'texte.pdf'))}>Texte → PDF</button>
-        <p className="muted">Word/Excel/PowerPoint → PDF : utilisez « Imprimer → Enregistrer en PDF » de votre suite bureautique (conversion locale prévue dans la feuille de route).</p>
+        <h4>Convertir un fichier en PDF</h4>
+        <button onClick={run('Conversion en PDF', async () => {
+          const files = await pick(OFFICE_ACCEPT);
+          for (const f of files) {
+            const bytes = await fileToPdf(f.name, new Uint8Array(await f.arrayBuffer()));
+            ctx.openNew(bytes, f.name.replace(/\.[^.]+$/, '') + '.pdf');
+          }
+        })}>Word, Excel, PowerPoint, OpenDocument, HTML, Markdown…</button>
+        <div className="row">
+          <input value={webUrl} onChange={(e) => setWebUrl(e.target.value)} placeholder="Adresse d'une page web (https://…)" />
+          <button disabled={!webUrl.trim()} onClick={run('Page web → PDF', async () => {
+            const { bytes, name } = await urlToPdf(webUrl.trim());
+            ctx.openNew(bytes, name);
+          })}>Page web → PDF</button>
+        </div>
+        <p className="muted">Conversion faite dans l'appareil, sans envoi du fichier. La mise en page est simplifiée : titres, listes, tableaux et images sont conservés, mais pas la mise en forme exacte.</p>
       </Section>
 
       <Section id="convert" title="Convertir le PDF en…">

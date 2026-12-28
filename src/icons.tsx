@@ -11,6 +11,7 @@ import {
   Paperclip, PenLine, Plus, Presentation, Printer, Quote, Redo2, RotateCcw, RotateCw, Rows3, Ruler, Save, SaveAll,
   Scaling, ScanLine, TextCursor, ImagePlus, Move, ScanText, Scissors, Search, Share2, ShieldCheck, Signature, Sparkles, Square, SquarePen, Stamp,
   StickyNote, Strikethrough, Sun, TextCursorInput, Trash2, Type, Underline, Undo2, Volume2, Wrench, X,
+  Contrast, BookCopy, SquareSplitHorizontal, BadgeCheck, Accessibility, Globe, BookMarked, Puzzle, Clock, Building2, ScanEye, Network,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -42,6 +43,9 @@ export const Icons = {
   copy: Copy, trash: Trash2, rotateCw: RotateCw, rotateCcw: RotateCcw, speak: Volume2, cite: MessageSquareQuote,
   card: BookmarkPlus, back: ChevronLeft, next: ChevronRight, close: X, palette: Palette, file: FileText, picture: Image, hash: Hash,
   sign: FileSignature, swap: ArrowRightLeft, edit: SquarePen,
+  // nouveaux outils
+  gray: Contrast, booklet: BookCopy, halves: SquareSplitHorizontal, conform: BadgeCheck, a11y: Accessibility, globe: Globe,
+  reflib: BookMarked, puzzle: Puzzle, clock: Clock, org: Building2, vision: ScanEye, synctex: Network,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof Icons;
