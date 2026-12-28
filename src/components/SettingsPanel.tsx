@@ -1,4 +1,5 @@
 import { ColorPicker } from './ColorPicker';
+import { getPolicy, policySource } from '../policy';
 import { customFonts, onFontsChange, removeFont } from '../fonts';
 import { useEffect, useState } from 'react';
 import { ui } from '../dialogs';
@@ -47,6 +48,14 @@ export function SettingsPanel({ doc, settings, setSettings, notify }: Props) {
       <header className="panel-head">
         <h2>Infos & paramètres</h2>
       </header>
+      {getPolicy().organisation && (
+        <p className="banner" title={`Règles lues dans ${policySource()}`}>
+          🏢 Géré par <b>{getPolicy().organisation}</b>
+          {getPolicy().ai?.allowCloud === false ? ' · IA en ligne désactivée' : ''}
+          {getPolicy().ai?.ollamaUrl ? ` · IA de l'organisation (${new URL(getPolicy().ai!.ollamaUrl!).host})` : ''}
+          {getPolicy().message ? <><br />{getPolicy().message}</> : null}
+        </p>
+      )}
       <div className="seg wrap">
         {(
           [

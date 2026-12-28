@@ -3,6 +3,7 @@ import type { PageText } from '../types';
 import { chat, type AiSettings } from '../ai/llm';
 import { Podcast } from './Podcast';
 import { listen, speechSupported } from '../voice';
+import { PIPER_VOICES, PiperPlayer, piperDownload, piperStored, type PiperVoice } from '../piper';
 
 interface Extra {
   ai: AiSettings;
@@ -23,6 +24,8 @@ export function ReadingPanel({ texts, currentPage, goTo, ...x }: { texts: PageTe
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [voice, setVoice] = useState('');
   const [rate, setRate] = useState(1);
+  const piper = useRef<PiperPlayer | null>(null);
+  const [piperMsg, setPiperMsg] = useState('');
   const [speaking, setSpeaking] = useState(false);
   /** mot en cours de lecture : page + position dans le texte de la page */
   const [spoken, setSpoken] = useState<{ page: number; start: number; end: number } | null>(null);
@@ -133,12 +136,51 @@ export function ReadingPanel({ texts, currentPage, goTo, ...x }: { texts: PageTe
     return () => {
       speechSynthesis.removeEventListener('voiceschanged', load);
       speechSynthesis.cancel();
+      piper.current?.stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const stopAll = () => {
+    speechSynthesis.cancel();
+    piper.current?.stop();
+    piper.current = null;
+    setSpeaking(false);
+    setSpoken(null);
+    window.dispatchEvent(new CustomEvent('nova:tts-word', { detail: null }));
+  };
+
+  /** Voix naturelle Piper : lecture phrase par phrase, la phrase lue est surlignée. */
+  const speakPiper = async (fromPage: number, id: PiperVoice) => {
+    if (!texts) return;
+    stopAll();
+    if (!(await piperStored()).includes(id)) {
+      if (!confirm('Cette voix (≈ 60 Mo) va être téléchargée une seule fois, puis fonctionnera sans connexion. Continuer ?')) return;
+      try {
+        await piperDownload(id, (pct) => setPiperMsg(`Téléchargement de la voix : ${pct} %`));
+      } catch {
+        setPiperMsg('Téléchargement impossible (connexion ?). Utilisez une voix du système.');
+        return;
+      }
+    }
+    setPiperMsg('');
+    const parts: { text: string; onStart?: () => void }[] = [];
+    for (const t of texts.slice(fromPage))
+      for (const sm of t.text.matchAll(/[^.!?\n]+[.!?]?/g)) {
+        const s = sm[0].trim();
+        if (s.length < 2) continue;
+        const start = sm.index! + (sm[0].length - sm[0].trimStart().length);
+        parts.push({ text: s, onStart: () => (goTo(t.page), setSpoken({ page: t.page, start, end: start + s.length })) });
+      }
+    const pl = new PiperPlayer(id, rate);
+    piper.current = pl;
+    setSpeaking(true);
+    pl.play(parts, () => stopAll(), (e) => (setPiperMsg(`Voix naturelle indisponible : ${e.message}`), stopAll()));
+  };
+
   const speak = (fromPage: number) => {
     if (!texts) return;
+    if (voice.startsWith('piper:')) return void speakPiper(fromPage, voice.slice(6) as PiperVoice);
     speechSynthesis.cancel();
     const v = voices.find((x) => x.name === voice);
     const queue = texts.slice(fromPage);
@@ -216,15 +258,8 @@ export function ReadingPanel({ texts, currentPage, goTo, ...x }: { texts: PageTe
           <div className="row">
             {speaking ? (
               <>
-                <button onClick={() => (speechSynthesis.paused ? speechSynthesis.resume() : speechSynthesis.pause())}>⏯ Pause</button>
-                <button
-                  onClick={() => {
-                    speechSynthesis.cancel();
-                    setSpeaking(false);
-                    setSpoken(null);
-                    window.dispatchEvent(new CustomEvent('nova:tts-word', { detail: null }));
-                  }}
-                >
+                <button onClick={() => (piper.current ? piper.current.pause() : speechSynthesis.paused ? speechSynthesis.resume() : speechSynthesis.pause())}>⏯ Pause</button>
+                <button onClick={stopAll}>
                   ⏹ Stop
                 </button>
               </>
@@ -241,7 +276,15 @@ export function ReadingPanel({ texts, currentPage, goTo, ...x }: { texts: PageTe
                   {v.name} ({v.lang})
                 </option>
               ))}
+              <optgroup label="Voix naturelles hors ligne (Piper)">
+                {PIPER_VOICES.map((v) => (
+                  <option key={v.id} value={`piper:${v.id}`}>
+                    {v.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
+            {piperMsg && <small className="muted">{piperMsg}</small>}
             <label className="check"><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Suivre le mot lu</label>
             <label>
               Vitesse <input type="range" min={0.6} max={2} step={0.1} value={rate} onChange={(e) => setRate(+e.target.value)} /> {rate.toFixed(1)}×

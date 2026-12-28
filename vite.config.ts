@@ -83,6 +83,8 @@ export default defineConfig({
         runtimeCaching: [
           { urlPattern: /\/assets\/(wllama-.*\.wasm|lib-.*\.js)$/, handler: 'CacheFirst', options: { cacheName: 'nova-ai-engines' } },
           { urlPattern: /\/ocr\/[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'nova-ocr-engine' } },
+          // voix naturelles (Piper) : moteur ONNX et phonémiseur gardés après le premier usage
+          { urlPattern: /^https:\/\/(cdnjs\.cloudflare\.com\/ajax\/libs\/onnxruntime-web|cdn\.jsdelivr\.net\/npm\/@diffusionstudio\/piper-wasm)\//, handler: 'CacheFirst', options: { cacheName: 'nova-tts-engine', cacheableResponse: { statuses: [0, 200] } } },
         ],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
       },

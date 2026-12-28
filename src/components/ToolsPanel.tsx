@@ -17,6 +17,7 @@ import { MoreTools } from './MoreTools';
 import { ProTools } from './ProTools';
 import { NewTools } from './NewTools';
 import { RefLibrary } from './RefLibrary';
+import { toolAllowed } from '../policy';
 import { AgentBox } from './AgentBox';
 import { ExtensionTiles, ExtensionsSection } from './ExtensionsUI';
 import { Thumb } from './Thumb';
@@ -215,7 +216,7 @@ export function ToolsPanel({ ctx }: { ctx: DocCtx }) {
           <input type="search" className="tool-search" placeholder="Rechercher un outil…" value={filter} onChange={(e) => setFilter(e.target.value)} />
           {!f && <ExtensionTiles ctx={ctx} />}
           {CATALOG.map((g) => {
-            const items = g.items.filter((t) => !f || `${t.label} ${t.keywords ?? ''} ${g.group}`.toLowerCase().includes(f));
+            const items = g.items.filter((t) => toolAllowed(t.id)).filter((t) => !f || `${t.label} ${t.keywords ?? ''} ${g.group}`.toLowerCase().includes(f));
             if (!items.length) return null;
             return (
               <div key={g.group} className="tool-group">

@@ -1,4 +1,5 @@
 import { clickInput } from '../platform';
+import { cloudAllowed, getPolicy } from '../policy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AbortedError, aiDiagnostics, chat, lastEngine, customCpuModelName, gpuMarkedBroken, listOllamaModels, resetGpuFlag, setCustomCpuModel, CPU_MODELS, WEBLLM_MODELS, webGpuAvailable, type AiSettings, type ChatMessage } from '../ai/llm';
 import { Bm25Index, chunkPages, type Chunk } from '../ai/retrieval';
@@ -703,12 +704,12 @@ export function AIPanel(p: Props) {
           )}
           <label>
             Moteur
-            <select value={p.settings.provider} onChange={(e) => update({ provider: e.target.value as AiSettings['provider'] })}>
+            <select value={p.settings.provider} disabled={!!getPolicy().ai?.lock} title={getPolicy().ai?.lock ? `Réglage fixé par ${getPolicy().organisation ?? 'votre organisation'}` : undefined} onChange={(e) => update({ provider: e.target.value as AiSettings['provider'] })}>
               <option value="auto">Automatique (recommandé)</option>
               <option value="webllm">Carte graphique (WebGPU) — rapide</option>
               <option value="cpu">Processeur — fonctionne partout, plus lent</option>
               <option value="ollama">Ollama sur cet ordinateur</option>
-              <option value="cloud">En ligne (clé gratuite : Gemini, Groq, Mistral…) — rapide, tous appareils</option>
+              {cloudAllowed() && <option value="cloud">En ligne (clé gratuite : Gemini, Groq, Mistral…) — rapide, tous appareils</option>}
             </select>
           </label>
           {p.settings.provider === 'cloud' && <CloudSettings s={p.settings} update={(x) => update({ cloudPreset: p.settings.cloudPreset ?? CLOUD_PRESETS[0].id, cloudUrl: p.settings.cloudUrl ?? CLOUD_PRESETS[0].url, cloudModel: p.settings.cloudModel ?? CLOUD_PRESETS[0].model, ...x })} />}
@@ -855,7 +856,7 @@ export function AIPanel(p: Props) {
       {error && (
         <div className="error">
           {error}
-          {p.settings.provider !== 'cloud' && (
+          {p.settings.provider !== 'cloud' && cloudAllowed() && (
             <div><button className="link" onClick={() => { update({ provider: 'cloud', cloudPreset: p.settings.cloudPreset ?? CLOUD_PRESETS[0].id, cloudUrl: p.settings.cloudUrl ?? CLOUD_PRESETS[0].url, cloudModel: p.settings.cloudModel ?? CLOUD_PRESETS[0].model }); setShowSettings(true); setError(null); }}>
               L'IA locale ne fonctionne pas sur cet appareil ? Utiliser l'IA en ligne (gratuite, rapide) →
             </button></div>

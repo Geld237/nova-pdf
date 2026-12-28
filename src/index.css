@@ -1214,3 +1214,5 @@ a.btn { display: inline-flex; align-items: center; padding: 5px 10px; border: 1p
 .alt-row { display: grid !important; grid-template-columns: 96px 1fr; grid-template-rows: auto auto; gap: 2px 8px; align-items: center; }
 .alt-row img { grid-row: span 2; }
 body.synctex-armed [data-page] { cursor: crosshair !important; }
+.ext-catalog { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 6px 0; display: grid; gap: 6px; }
+.ext-catalog .ext-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

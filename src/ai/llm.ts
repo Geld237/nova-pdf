@@ -575,7 +575,11 @@ async function chatInner(
   signal?: AbortSignal,
 ): Promise<string> {
   const provider = settings.provider ?? 'auto';
-  if (provider === 'cloud') return cloudChat(settings, messages, onToken, signal);
+  if (provider === 'cloud') {
+    const { cloudAllowed, getPolicy } = await import('../policy');
+    if (!cloudAllowed()) throw new Error(`L'IA en ligne est désactivée par ${getPolicy().organisation ?? 'votre organisation'}. Choisissez l'IA locale dans ⚙.`);
+    return cloudChat(settings, messages, onToken, signal);
+  }
   if (messages.some((m) => m.images?.length)) {
     // questions sur une image : Ollama s'il est là, sinon un modèle de vision sur la carte graphique
     if (await ollamaReachable(settings.ollamaUrl)) return ollamaChat(settings, messages, onToken, signal, true);

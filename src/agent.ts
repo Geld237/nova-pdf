@@ -56,6 +56,7 @@ const quoted = (s: string) => s.match(/[«"“']\s*([^»"”']+?)\s*[»"”']/)?
 /** Analyse par règles. Renvoie les étapes reconnues dans l'ordre de la phrase. */
 export function parsePlan(input: string, numPages: number): AgentStep[] {
   const clauses = input
+    .replace(/noir\s+et\s+blanc/gi, 'noir_et_blanc')
     .split(/\s*(?:,|;|\.|\bpuis\b|\bensuite\b|\bet\b(?!\s+(?:\d|la|le)\b)|\bthen\b|\band\b)\s*/i)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -64,7 +65,7 @@ export function parsePlan(input: string, numPages: number): AgentStep[] {
     const c = n(cl);
     const q = quoted(cl);
     if (/\bocr\b|cherchable|reconnaissance de texte|rendre.*recherch/.test(c)) steps.push({ op: 'ocr' });
-    else if (/niveaux? de gris|noir et blanc|grayscale|sans couleur/.test(c)) steps.push({ op: 'grayscale' });
+    else if (/niveaux? de gris|noir.et.blanc|grayscale|sans couleur/.test(c)) steps.push({ op: 'grayscale' });
     else if (/livret|brochure|cahier|booklet/.test(c)) steps.push({ op: 'booklet' });
     else if (/coupe.*(en deux|moitie)|double page|en deux pages/.test(c)) steps.push({ op: 'halves' });
     else if (/accessib|lecteur d.ecran|pdf\s*\/?\s*ua|malvoyant/.test(c)) steps.push({ op: 'accessible' });

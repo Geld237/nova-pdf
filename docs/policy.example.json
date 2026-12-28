@@ -1,0 +1,17 @@
+{
+  "organisation": "Mairie de Exempleville",
+  "ai": {
+    "allowCloud": false,
+    "provider": "ollama",
+    "ollamaUrl": "https://ia.exempleville.fr",
+    "ollamaModel": "qwen3.5:9b",
+    "lock": true
+  },
+  "disabledTools": ["share", "translate"],
+  "extensions": {
+    "allow": true,
+    "catalog": "https://intranet.exempleville.fr/nova/extensions/catalog.json"
+  },
+  "updates": false,
+  "message": "Support : informatique@exempleville.fr — poste 1234"
+}

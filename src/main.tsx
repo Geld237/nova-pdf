@@ -21,8 +21,11 @@ import('./vector').then((m) => m.preloadStampFonts())
 interceptExternalLinks()
 if (isNative) document.documentElement.classList.add('native')
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    {new URLSearchParams(location.search).has('audience') ? <Audience /> : <App />}
-  </StrictMode>,
+// politique de l'organisation (policy.json) lue avant le premier affichage
+import('./policy').then((m) => m.loadPolicy()).catch(() => {}).finally(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      {new URLSearchParams(location.search).has('audience') ? <Audience /> : <App />}
+    </StrictMode>,
+  ),
 )

@@ -1,0 +1,10 @@
+{
+  "name": "Extensions Nova PDF",
+  "extensions": [
+    { "id": "compteur-mots", "name": "Compteur de mots", "description": "Nombre de mots, de caractères et temps de lecture estimé.", "author": "Nova PDF", "version": "1.0", "file": "compteur-mots.js" },
+    { "id": "inverser-pages", "name": "Inverser l'ordre des pages", "description": "La dernière page devient la première, pratique après un scan à l'envers.", "author": "Nova PDF", "version": "1.0", "file": "pages-inverses.js" },
+    { "id": "pages-notes", "name": "Pages de notes intercalées", "description": "Une page lignée après chaque page, pour annoter à la main ou au stylet.", "author": "Nova PDF", "version": "1.0", "file": "pages-notes.js" },
+    { "id": "texte-markdown", "name": "Exporter le texte en Markdown", "description": "Le texte de chaque page dans un fichier .md (Obsidian, Notion, wiki).", "author": "Nova PDF", "version": "1.0", "file": "texte-markdown.js" },
+    { "id": "titre-nom", "name": "Titre depuis le nom du fichier", "description": "Renseigne le titre du PDF (utile pour l'accessibilité et le référencement).", "author": "Nova PDF", "version": "1.0", "file": "titre-depuis-nom.js" }
+  ]
+}

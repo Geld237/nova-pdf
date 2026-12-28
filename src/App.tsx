@@ -21,6 +21,7 @@ import { listSigRequests } from './pdf/sigreq';
 import { allDecks, dueCards } from './study';
 import type { CorpusDoc } from './components/AIPanel';
 import { SettingsPanel } from './components/SettingsPanel';
+import { applyAiPolicy, getPolicy } from './policy';
 import { DEFAULT_AI, aiTasks, onAiTasks, stopAllAi, type AiSettings } from './ai/llm';
 import { makeDemoPdf } from './demo';
 import type { Annotation, OutlineItem, PageText, ToolId } from './types';
@@ -225,11 +226,11 @@ export default function App() {
     // réglages d'une version précédente : passage au moteur automatique
     try {
       const raw = JSON.parse(localStorage.getItem('nova:ai') ?? '{}');
-      if (!raw.cpuModel && raw.provider === 'webllm') return { ...saved, provider: 'auto' };
+      if (!raw.cpuModel && raw.provider === 'webllm') return applyAiPolicy({ ...saved, provider: 'auto' });
     } catch {
       /* rien */
     }
-    return saved;
+    return applyAiPolicy(saved);
   });
   const viewer = useRef<ViewerHandle>(null);
 
@@ -291,7 +292,7 @@ export default function App() {
     if (settings.autoCheckUpdates)
       setTimeout(() => {
         checkForAppUpdate().catch(() => {});
-        checkNativeUpdate().then(setNativeUpdate).catch(() => {});
+        if (getPolicy().updates !== false) checkNativeUpdate().then(setNativeUpdate).catch(() => {});
       }, 4000);
     return () => {
       off();

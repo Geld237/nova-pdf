@@ -6,7 +6,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFSt
    personnel créé ici). Toute modification ultérieure du PDF invalide la signature : c'est voulu. Une nouvelle signature
    est ajoutée par enregistrement incrémental, ce qui garde les précédentes valides. */
 
-const SIG_BYTES = 12000; // place réservée pour la signature CMS (octets)
+const SIG_BYTES = 24000; // place réservée pour la signature CMS (octets)
 
 export interface CertInfo {
   name: string;
@@ -95,6 +95,48 @@ export interface SignOpts {
   contact?: string;
   /** signature visible : page et zone (pt, origine en haut à gauche) ; absent = signature invisible */
   visible?: { page: number; rect: { x: number; y: number; w: number; h: number } };
+  /** horodatage qualifié RFC 3161 (PAdES B-T) : adresse du service d'horodatage */
+  tsa?: string;
+}
+
+/** Services d'horodatage publics (RFC 3161). Les jetons des services qualifiés eIDAS ont valeur légale dans l'UE. */
+export const TSA_SERVICES = [
+  { url: 'https://freetsa.org/tsr', label: 'FreeTSA (gratuit)' },
+  { url: 'http://timestamp.digicert.com', label: 'DigiCert (gratuit)' },
+  { url: 'http://timestamp.sectigo.com/qualified', label: 'Sectigo — qualifié eIDAS' },
+  { url: 'http://ts.quovadisglobal.com/eu', label: 'QuoVadis EU — qualifié eIDAS' },
+];
+
+/** Demande un jeton d'horodatage RFC 3161 pour l'empreinte SHA-256 donnée. */
+export async function requestTimestamp(tsa: string, sha256: string): Promise<forge.asn1.Asn1> {
+  const { asn1, pki } = forge;
+  const U = asn1.Class.UNIVERSAL;
+  const T = asn1.Type;
+  const nonce = forge.random.getBytesSync(8);
+  const req = asn1.create(U, T.SEQUENCE, true, [
+    asn1.create(U, T.INTEGER, false, asn1.integerToDer(1).getBytes()),
+    asn1.create(U, T.SEQUENCE, true, [
+      asn1.create(U, T.SEQUENCE, true, [asn1.create(U, T.OID, false, asn1.oidToDer(pki.oids.sha256).getBytes()), asn1.create(U, T.NULL, false, '')]),
+      asn1.create(U, T.OCTETSTRING, false, sha256),
+    ]),
+    asn1.create(U, T.INTEGER, false, `\x00${nonce}`),
+    asn1.create(U, T.BOOLEAN, false, '\xff'),
+  ]);
+  const body = fromBin(asn1.toDer(req).getBytes());
+  const { isTauri } = await import('../platform');
+  let res: Response;
+  try {
+    const f = isTauri ? (await import('@tauri-apps/plugin-http')).fetch : fetch;
+    res = await f(tsa, { method: 'POST', headers: { 'Content-Type': 'application/timestamp-query' }, body: body as BodyInit });
+  } catch {
+    throw new Error(isTauri ? "Service d'horodatage injoignable (connexion ?)." : "Service d'horodatage injoignable : dans le navigateur, la plupart des services refusent la requête ; utilisez l'application de bureau, ou signez sans horodatage.");
+  }
+  if (!res.ok) throw new Error(`Service d'horodatage : erreur ${res.status}.`);
+  const resp = asn1.fromDer(toBin(new Uint8Array(await res.arrayBuffer())));
+  const parts = resp.value as forge.asn1.Asn1[];
+  const status = (((parts[0].value as forge.asn1.Asn1[])[0].value as string) || '\x00').charCodeAt(0);
+  if (status > 1 || !parts[1]) throw new Error(`Horodatage refusé par le service (statut ${status}).`);
+  return parts[1];
 }
 
 /** Signe le PDF (PAdES B-B). Le PDF renvoyé ne doit plus être modifié, sous peine d'invalider la signature. */
@@ -330,7 +372,7 @@ export async function signPdf(bytes: Uint8Array, p12: Uint8Array, password: stri
   const signed = new Uint8Array(start + (out.length - end));
   signed.set(out.subarray(0, start), 0);
   signed.set(out.subarray(end), start);
-  const der = buildCms(toBin(signed), key as forge.pki.rsa.PrivateKey, cert, chain);
+  const der = await buildCms(toBin(signed), key as forge.pki.rsa.PrivateKey, cert, chain, o.tsa);
   const hex = forge.util.bytesToHex(der);
   if (hex.length > SIG_BYTES * 2) throw new Error('Signature trop grande (chaîne de certificats trop longue).');
   out.set(new TextEncoder().encode(hex.padEnd(SIG_BYTES * 2, '0')), start + 1);
@@ -344,7 +386,7 @@ export const loadCert = () => get<{ p12: Uint8Array; label: string }>('nova:cert
 export const forgetCert = () => del('nova:cert');
 
 /** CMS SignedData détaché (RFC 5652) pour PAdES : contentType, messageDigest, signing-certificate-v2 ; RSA + SHA-256. */
-function buildCms(data: string, key: forge.pki.rsa.PrivateKey, cert: forge.pki.Certificate, chain: forge.pki.Certificate[]): string {
+async function buildCms(data: string, key: forge.pki.rsa.PrivateKey, cert: forge.pki.Certificate, chain: forge.pki.Certificate[], tsa?: string): Promise<string> {
   const { asn1, pki } = forge;
   const U = asn1.Class.UNIVERSAL;
   const T = asn1.Type;
@@ -377,7 +419,13 @@ function buildCms(data: string, key: forge.pki.rsa.PrivateKey, cert: forge.pki.C
   const tbs = (certAsn1.value as forge.asn1.Asn1[])[0].value as forge.asn1.Asn1[];
   const off = tbs[0].tagClass === asn1.Class.CONTEXT_SPECIFIC ? 1 : 0;
   const issuerAndSerial = seq([tbs[off + 2], tbs[off]]);
-  const signerInfo = seq([int(1), issuerAndSerial, sha256Alg, signedAttrsTagged, seq([oid(pki.oids.rsaEncryption), asn1.create(U, T.NULL, false, '')]), octets(signature)]);
+  const sigFields = [int(1), issuerAndSerial, sha256Alg, signedAttrsTagged, seq([oid(pki.oids.rsaEncryption), asn1.create(U, T.NULL, false, '')]), octets(signature)];
+  if (tsa) {
+    // PAdES B-T : jeton d'horodatage sur la valeur de signature, en attribut non signé [1]
+    const token = await requestTimestamp(tsa, forge.md.sha256.create().update(signature).digest().getBytes());
+    sigFields.push(asn1.create(asn1.Class.CONTEXT_SPECIFIC, 1, true, [attr('1.2.840.113549.1.9.16.2.14', token)]));
+  }
+  const signerInfo = seq(sigFields);
   const signedData = seq([
     int(1),
     set([sha256Alg]),

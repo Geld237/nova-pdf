@@ -4,7 +4,7 @@ import { ui } from '../dialogs';
 import { Section } from './ToolSection';
 import { Thumb } from './Thumb';
 import { DEFAULT_HF, HF_TOKENS, addHeaderFooter, type HeaderFooterOpts } from '../pdf/headerFooter';
-import { certInfo, createSelfSigned, forgetCert, loadCert, saveCert, signPdf, type CertInfo } from '../pdf/pades';
+import { TSA_SERVICES, certInfo, createSelfSigned, forgetCert, loadCert, saveCert, signPdf, type CertInfo } from '../pdf/pades';
 import { toPdfAImages, toPdfAKeep } from '../pdf/pdfa';
 import { baseName, download, parseRanges } from '../pdf/tools';
 import type { DocCtx } from './ToolsPanel';
@@ -141,7 +141,7 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
   const [pw, setPw] = useState('');
   const [info, setInfo] = useState<CertInfo | null>(null);
   const [remember, setRemember] = useState(true);
-  const [sig, setSig] = useState({ reason: 'Approbation du document', location: '', contact: '', visible: true, page: 'last' as 'first' | 'last' | 'current', pos: 'br' as 'br' | 'bl' | 'tr' });
+  const [sig, setSig] = useState({ reason: 'Approbation du document', location: '', contact: '', visible: true, page: 'last' as 'first' | 'last' | 'current', pos: 'br' as 'br' | 'bl' | 'tr', tsa: '' });
   const [create, setCreate] = useState<{ name: string; email: string; org: string; pw: string } | null>(null);
   useEffect(() => {
     loadCert().then((c) => c && setCert(c)).catch(() => {});
@@ -268,6 +268,17 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
                 </select>
               </div>
             )}
+            <label title="Un tiers de confiance atteste la date et l'heure de la signature (PAdES B-T). Avec un service qualifié eIDAS, cette date a valeur de preuve dans toute l'Union européenne.">
+              Horodatage{' '}
+              <select value={sig.tsa} onChange={(e) => setSig({ ...sig, tsa: e.target.value })}>
+                <option value="">Aucun (heure de l'appareil)</option>
+                {TSA_SERVICES.map((t) => (
+                  <option key={t.url} value={t.url}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Mémoriser le certificat sur cet appareil (chiffré par son mot de passe)</label>
             <button className="primary" onClick={run('Signature numérique', async () => {
               const page = sig.page === 'first' ? 0 : sig.page === 'current' ? ctx.currentPage : ctx.numPages - 1;
@@ -279,6 +290,7 @@ export function ProTools({ ctx, run }: { ctx: DocCtx; run: (label: string, fn: (
               const signed = await signPdf(await ctx.getBytes(), cert.p12, pw, {
                 reason: sig.reason, location: sig.location, contact: sig.contact,
                 visible: sig.visible ? { page, rect: { x, y, w, h } } : undefined,
+                tsa: sig.tsa || undefined,
               });
               if (remember) await saveCert(cert.p12, cert.label);
               download(signed, `${base}-signe.pdf`);

@@ -86,6 +86,8 @@ export async function loadExtensions() {
 }
 
 export async function addExtension(name: string, code: string) {
+  const { getPolicy } = await import('./policy');
+  if (getPolicy().extensions?.allow === false) throw new Error(`L'installation d'extensions est désactivée par ${getPolicy().organisation ?? 'votre organisation'}.`);
   const list = await listExtensions();
   const ext: StoredExtension = { id: `ext-${Date.now().toString(36)}`, name: name.replace(/\.js$/i, ''), code, enabled: true, added: Date.now() };
   await set(KEY, [...list, ext]);
