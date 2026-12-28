@@ -123,12 +123,18 @@ async function cloudChat(s: AiSettings, messages: ChatMessage[], onToken: (t: st
 
 /** Modèles pour le processeur (llama.cpp en WebAssembly) : fonctionnent sur tous les ordinateurs. */
 export const CPU_MODELS: { id: string; repo: string; file: string; label: string }[] = [
+  { id: 'qwen3.5-0.8b', repo: 'unsloth/Qwen3.5-0.8B-GGUF', file: 'Qwen3.5-0.8B-Q4_K_M.gguf', label: 'Qwen 3.5 0,8B — récent, rapide (~0,5 Go)' },
+  { id: 'qwen3.5-2b', repo: 'unsloth/Qwen3.5-2B-GGUF', file: 'Qwen3.5-2B-Q4_K_M.gguf', label: 'Qwen 3.5 2B — récent, meilleure qualité (~1,3 Go)' },
   { id: 'qwen2.5-0.5b', repo: 'Qwen/Qwen2.5-0.5B-Instruct-GGUF', file: 'qwen2.5-0.5b-instruct-q4_k_m.gguf', label: 'Qwen 2.5 0,5B — rapide (~0,4 Go)' },
   { id: 'qwen2.5-1.5b', repo: 'Qwen/Qwen2.5-1.5B-Instruct-GGUF', file: 'qwen2.5-1.5b-instruct-q4_k_m.gguf', label: 'Qwen 2.5 1,5B — meilleure qualité, plus lent (~1 Go)' },
   { id: 'llama3.2-1b', repo: 'bartowski/Llama-3.2-1B-Instruct-GGUF', file: 'Llama-3.2-1B-Instruct-Q4_K_M.gguf', label: 'Llama 3.2 1B (~0,8 Go)' },
 ];
 
 export const WEBLLM_MODELS: { id: string; label: string }[] = [
+  { id: 'Qwen3.5-0.8B-q4f16_1-MLC', label: 'Qwen 3.5 0,8B — récent, très léger (~0,6 Go)' },
+  { id: 'Qwen3.5-2B-q4f16_1-MLC', label: 'Qwen 3.5 2B — récent, le meilleur équilibre (~1,5 Go)' },
+  { id: 'Qwen3.5-4B-q4f16_1-MLC', label: 'Qwen 3.5 4B — récent, plus précis (~3 Go)' },
+  { id: 'Qwen3.5-9B-q4f16_1-MLC', label: 'Qwen 3.5 9B — récent, le plus précis, gros PC (~6 Go)' },
   { id: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 0,5B — très léger, petits PC (~0,4 Go)' },
   { id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 1,5B — léger, bon en français (~1 Go)' },
   { id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 3B — meilleur équilibre (~2 Go)' },
@@ -137,10 +143,71 @@ export const WEBLLM_MODELS: { id: string; label: string }[] = [
   { id: 'Qwen2.5-7B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 7B — le plus précis (~5 Go)' },
 ];
 
+/** Modèle de vision exécuté par la carte graphique, quand ni Ollama ni une IA en ligne ne sont disponibles. */
+export const WEBLLM_VISION_MODEL = 'Phi-3.5-vision-instruct-q4f16_1-MLC';
+
+/**
+ * Les modèles « qui réfléchissent » (Qwen 3, Qwen 3.5…) écrivent d'abord un raisonnement entre
+ * <think> et </think>. On ne montre que la réponse.
+ */
+export function thinkFilter(onToken: (t: string) => void) {
+  let buf = '';
+  let state: 'start' | 'think' | 'answer' = 'start';
+  return {
+    push(t: string) {
+      if (state === 'answer') {
+        const cleaned = t.replace(/<\/?think>/g, '');
+        if (cleaned) onToken(cleaned);
+        return;
+      }
+      buf += t;
+      if (state === 'start') {
+        const trimmed = buf.trimStart();
+        if (!trimmed) return;
+        if ('<think>'.startsWith(trimmed.slice(0, 7)) && trimmed.length < 7) return; // pas encore assez pour décider
+        if (trimmed.startsWith('<think>')) state = 'think';
+        else if (/^<\/think>/.test(trimmed)) {
+          state = 'answer';
+          const rest = trimmed.replace(/^<\/think>\s*/, '');
+          buf = '';
+          if (rest) onToken(rest);
+          return;
+        } else {
+          state = 'answer';
+          const out = buf.replace(/<\/?think>/g, '');
+          buf = '';
+          if (out) onToken(out);
+          return;
+        }
+      }
+      if (state === 'think') {
+        const end = buf.indexOf('</think>');
+        if (end >= 0) {
+          const rest = buf.slice(end + 8).replace(/^\s+/, '');
+          state = 'answer';
+          buf = '';
+          if (rest) onToken(rest);
+        }
+      }
+    },
+    /** fin du flux : si le modèle n'a jamais fermé sa réflexion, on rend tout plutôt que rien */
+    end(): string {
+      if (state === 'think') {
+        const out = buf.replace(/<\/?think>/g, '').trim();
+        if (out) onToken(out);
+        return out;
+      }
+      if (state === 'start' && buf) onToken(buf);
+      return '';
+    },
+  };
+}
+export const stripThink = (s: string) => s.replace(/^\s*<think>[\s\S]*?<\/think>\s*/, '').replace(/<\/?think>/g, '').trim() || s.replace(/<\/?think>/g, '').trim();
+
 export const DEFAULT_AI: AiSettings = {
   provider: 'auto',
-  webllmModel: WEBLLM_MODELS[1].id,
-  cpuModel: CPU_MODELS[0].id,
+  webllmModel: 'Qwen3.5-2B-q4f16_1-MLC',
+  cpuModel: 'qwen3.5-0.8b',
   ollamaUrl: 'http://localhost:11434',
   ollamaModel: 'llama3.2',
 };
@@ -448,12 +515,14 @@ export async function chat(
   entry.waiting = false;
   entry.started = Date.now();
   emitTasks();
-  const inner = chatInner(settings, messages, (t) => !stopped && onToken(t), (t, r) => !stopped && onProgress(t, r), ctrl.signal);
+  const filter = thinkFilter((t) => !stopped && onToken(t));
+  const inner = chatInner(settings, messages, (t) => filter.push(t), (t, r) => !stopped && onProgress(t, r), ctrl.signal);
   inner.catch(() => {});
   try {
     const out = await Promise.race([inner, aborted]);
+    filter.end();
     ok = true;
-    return out;
+    return stripThink(out);
   } finally {
     running.delete(id);
     release();
@@ -473,6 +542,31 @@ export async function chat(
   }
 }
 
+/** Question sur une image avec le modèle de vision de la carte graphique (téléchargé une fois, ~2,5 Go). */
+async function webllmVisionChat(messages: ChatMessage[], onToken: (t: string) => void, onProgress: (text: string, ratio: number) => void, signal?: AbortSignal) {
+  const eng = await ensureWebLLM(WEBLLM_VISION_MODEL, onProgress);
+  engineLabel = 'carte graphique (Phi-3.5 vision)';
+  const msgs = messages.map((m) =>
+    m.images?.length
+      ? { role: m.role, content: [{ type: 'text', text: m.content }, ...m.images.map((b) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${b}` } }))] }
+      : { role: m.role, content: m.content },
+  );
+  let full = '';
+  const stream = (await eng.chat.completions.create({ messages: msgs, stream: true, temperature: 0.2 } as never)) as AsyncIterable<{ choices?: { delta?: { content?: string } }[] }>;
+  for await (const part of stream) {
+    if (signal?.aborted) {
+      eng.interruptGenerate?.();
+      break;
+    }
+    const t = part.choices?.[0]?.delta?.content ?? '';
+    if (t) {
+      full += t;
+      onToken(t);
+    }
+  }
+  return full;
+}
+
 async function chatInner(
   settings: AiSettings,
   messages: ChatMessage[],
@@ -483,10 +577,10 @@ async function chatInner(
   const provider = settings.provider ?? 'auto';
   if (provider === 'cloud') return cloudChat(settings, messages, onToken, signal);
   if (messages.some((m) => m.images?.length)) {
-    // questions sur une image : seul Ollama propose des modèles de vision locaux
-    if (!(await ollamaReachable(settings.ollamaUrl)))
-      throw new Error("Les questions sur les images demandent un modèle de vision local via Ollama (ex. « ollama pull qwen2.5vl:3b » ou « llava »). Installez Ollama, ou choisissez l'IA en ligne (Gemini, gratuite) dans ⚙.");
-    return ollamaChat(settings, messages, onToken, signal, true);
+    // questions sur une image : Ollama s'il est là, sinon un modèle de vision sur la carte graphique
+    if (await ollamaReachable(settings.ollamaUrl)) return ollamaChat(settings, messages, onToken, signal, true);
+    if (!gpuMarkedBroken() && (await gpuInfo()).ok) return webllmVisionChat(messages, onToken, onProgress, signal);
+    throw new Error("Les questions sur les images demandent une carte graphique compatible (WebGPU), Ollama avec un modèle de vision (ex. « ollama pull qwen2.5vl:3b »), ou l'IA en ligne (Gemini, gratuite) dans ⚙.");
   }
   if (provider === 'cpu') return cpuChat(settings, messages, onToken, onProgress, signal);
   if (provider === 'ollama') return ollamaChat(settings, messages, onToken, signal);
@@ -500,7 +594,8 @@ async function chatInner(
   const generate = async () => {
     const eng = await ensureWebLLM(settings.webllmModel, onProgress);
     engineLabel = `carte graphique (${engineModel.replace(/-Instruct.*$/, '')})`;
-    const stream = await eng.chat.completions.create({ messages, stream: true, temperature: 0.3 });
+    const noThink = /qwen3/i.test(engineModel) ? { extra_body: { enable_thinking: false } } : {};
+    const stream = await eng.chat.completions.create({ messages, stream: true, temperature: 0.3, ...noThink } as never) as AsyncIterable<{ choices?: { delta?: { content?: string } }[] }>;
     for await (const part of stream) {
       if (signal?.aborted) {
         eng.interruptGenerate?.();

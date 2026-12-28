@@ -146,6 +146,26 @@ export function AgentBox({ ctx }: { ctx: DocCtx }) {
           }
           case 'deadlines': window.dispatchEvent(new CustomEvent('nova:ask-ai', { detail: { action: 'deadlines', text: '' } })); break;
           case 'summary': window.dispatchEvent(new CustomEvent('nova:ask-ai', { detail: { action: 'summarize', text: '' } })); break;
+          case 'grayscale': {
+            const { toGrayscale } = await import('../pdf/pageTools');
+            b = await toGrayscale(await view(), base);
+            break;
+          }
+          case 'booklet': {
+            const { booklet } = await import('../pdf/pageTools');
+            b = await booklet(b);
+            break;
+          }
+          case 'halves': {
+            const { splitPagesInHalf } = await import('../pdf/pageTools');
+            b = await splitPagesInHalf(b);
+            break;
+          }
+          case 'accessible': {
+            const { accessibleVersion } = await import('../pdf/accessible');
+            outputs[`${base}-accessible.pdf`] = (await accessibleVersion(await view(), { title: base })).bytes;
+            break;
+          }
           case 'translate': window.dispatchEvent(new CustomEvent('nova:translate-doc', { detail: { lang: s.lang } })); break;
         }
         if (modifies(s)) changed = true;

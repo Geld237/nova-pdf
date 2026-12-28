@@ -16,6 +16,7 @@ import { RefsTool } from './RefsTool';
 import { MoreTools } from './MoreTools';
 import { ProTools } from './ProTools';
 import { NewTools } from './NewTools';
+import { RefLibrary } from './RefLibrary';
 import { AgentBox } from './AgentBox';
 import { ExtensionTiles, ExtensionsSection } from './ExtensionsUI';
 import { Thumb } from './Thumb';
@@ -105,6 +106,8 @@ const CATALOG: { group: string; items: { id: string; label: string; icon: IconNa
       { id: 'authenticity', label: 'Authenticité', icon: 'shield', color: ['#5e5ce6', '#3634a3'], keywords: 'falsification fraude vérifier signature qr empreinte faux retouche' },
       { id: 'traced', label: 'Copies tracées', icon: 'shield', color: ['#ff6482', '#d70040'], keywords: 'fuite destinataire filigrane invisible traçage confidentiel' },
       { id: 'pdfa', label: 'PDF/A (archivage)', icon: 'archive', color: ['#c69c6d', '#8a6a46'], keywords: 'archive norme iso long terme' },
+      { id: 'accessible', label: 'Version accessible', icon: 'a11y', color: ['#0a84ff', '#0040dd'], keywords: 'accessibilité lecteur d écran pdf/ua balisé tagged texte alternatif malvoyant aveugle' },
+      { id: 'easyread', label: 'Facile à lire', icon: 'a11y', color: ['#64d2ff', '#0071a4'], keywords: 'falc simplifier langage clair simple accessibilité' },
       { id: 'conformance', label: 'Vérifier PDF/A et PDF/UA', icon: 'conform', color: ['#30d158', '#1f7a3a'], keywords: 'conformité valider vérifier accessibilité norme verapdf' },
       { id: 'pii', label: 'Anonymiser', icon: 'pii', color: ['#48484a', '#1c1c1e'], keywords: 'données personnelles caviarder rgpd' },
       { id: 'meta', label: 'Propriétés', icon: 'meta', color: ['#aeaeb2', '#636366'], keywords: 'métadonnées auteur titre' },
@@ -121,6 +124,9 @@ const CATALOG: { group: string; items: { id: string; label: string; icon: IconNa
       { id: 'compress', label: 'Compresser', icon: 'compress', color: ['#66d47e', '#30b94d'], keywords: 'réduire taille' },
       { id: 'repair', label: 'Réparer', icon: 'repair', color: ['#ffb340', '#ff8a00'], keywords: 'corrompu' },
       { id: 'compare', label: 'Comparer', icon: 'compare', color: ['#bf8bff', '#8e44ec'], keywords: 'différences versions' },
+      { id: 'synctex', label: 'LaTeX ↔ PDF (SyncTeX)', icon: 'synctex', color: ['#5e5ce6', '#3634a3'], keywords: 'latex tex overleaf source ligne synctex éditeur vscode' },
+      { id: 'sharenotes', label: 'Partager mes annotations', icon: 'shield', color: ['#30d158', '#248a3d'], keywords: 'chiffré collaboration commentaires relecture envoyer annotations' },
+      { id: 'reflib', label: 'Bibliothèque de références', icon: 'reflib', color: ['#bf5af2', '#8944ab'], keywords: 'zotero doi arxiv isbn bibtex ris citation apa ieee vancouver rétractation openalex' },
       { id: 'refs', label: 'Références', icon: 'refs', color: ['#7d7aff', '#4b48d6'], keywords: 'bibliographie bibtex zotero doi' },
     ],
   },
@@ -483,6 +489,7 @@ export function ToolsPanel({ ctx }: { ctx: DocCtx }) {
       <MoreTools ctx={ctx} outline={ctx.outline} run={wrap} />
       <ProTools ctx={ctx} run={wrap} />
       <NewTools ctx={ctx} run={wrap} />
+      <RefLibrary ctx={ctx} run={wrap} />
       <ExtensionsSection />
     </div>
     </ToolNav.Provider>

@@ -7,7 +7,7 @@ import { applyAnnotations } from '../pdf/writer';
 import { toCsv, toXlsx } from '../pdf/xlsx';
 import { baseName, download } from '../pdf/tools';
 import { clickInput } from '../platform';
-import { loadProfile, matchField } from '../profile';
+import { PROFILE_LABELS, loadProfile, matchField } from '../profile';
 import { fillWithAi, generateFormPdf, matchSpoken, parseFormSpec, specWithAi } from '../formsAi';
 import { listen, speechSupported } from '../voice';
 
@@ -198,6 +198,28 @@ export function FormPanel({ ctx }: { ctx: DocCtx }) {
             }}
           >
             ✨ Remplir avec mon profil
+          </button>
+          <button
+            title="L'IA associe les champs aux informations de votre profil, même quand leurs noms sont inhabituels. Le profil reste sur l'appareil avec l'IA locale."
+            onClick={async () => {
+              const prof = loadProfile();
+              const known = Object.entries(prof).filter(([, v]) => String(v ?? '').trim());
+              if (!known.length) return ctx.notify('Profil vide : renseignez-le dans Infos → Profil.');
+              const empty = fields.filter((f) => !String(values[f.name] ?? '').trim() && f.type !== 'checkbox');
+              if (!empty.length) return ctx.notify('Tous les champs sont déjà remplis.');
+              ctx.notify('L’IA associe votre profil aux champs…');
+              try {
+                const said = known.map(([k, v]) => `${PROFILE_LABELS[k as keyof typeof PROFILE_LABELS] ?? k} : ${v}`).join(', ');
+                const got = await fillWithAi(empty as never, said, ctx.ai);
+                setValues({ ...values, ...got });
+                const n = Object.keys(got).length;
+                ctx.notify(n ? `${n} champ(s) rempli(s) par l'IA à partir de votre profil. Vérifiez puis appliquez.` : "L'IA n'a trouvé aucune correspondance.");
+              } catch (e) {
+                ctx.notify((e as Error).message);
+              }
+            }}
+          >
+            ✦ Remplir avec l'IA (profil)
           </button>
           <div className="fields">
             {fields.map((f) => (

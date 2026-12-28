@@ -204,7 +204,8 @@ export function AIPanel(p: Props) {
     if (scope === 'doc') return;
     p.corpus(scope).then((d) => {
       setDocs(d);
-      setSelected(new Set(d.slice(0, 8).map((x) => x.id)));
+      // bibliothèque : on interroge tous les documents ; onglets : les 8 premiers
+      setSelected(new Set((scope === 'library' ? d : d.slice(0, 8)).map((x) => x.id)));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
@@ -535,6 +536,8 @@ export function AIPanel(p: Props) {
     if (!multiIndex) return;
     const ctx = multiIndex.search(q, 10) as (Chunk & { doc: number })[];
     // au moins un extrait par document si possible
+    // au moins un extrait par document, quand il y en a peu (comparaison) ; sinon les plus pertinents
+    if (active.length <= 6)
     for (let k = 0; k < active.length; k++)
       if (!ctx.some((c) => c.doc === k)) {
         const first = (multiIndex.chunks as (Chunk & { doc: number })[]).find((c) => c.doc === k);

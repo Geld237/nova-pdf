@@ -848,7 +848,21 @@ export default function App() {
     const items = await listLibrary();
     const out: CorpusDoc[] = [];
     for (const i of items) {
-      const texts = await getLibText(i.id);
+      let texts = await getLibText(i.id);
+      if (!texts?.length) {
+        // document jamais analysé : on lit son texte une fois, puis on le garde en mémoire locale
+        try {
+          const bytes = await getLibFile(i.id);
+          if (bytes) {
+            const pdf = await openPdf(bytes.slice(), () => null);
+            texts = await extractAllText(pdf);
+            void (pdf as unknown as { destroy?: () => Promise<void> }).destroy?.();
+            if (texts.length) await saveLibText(i.id, texts);
+          }
+        } catch {
+          /* document illisible ou protégé : ignoré */
+        }
+      }
       if (texts?.length) out.push({ id: i.id, name: i.name, texts });
     }
     return out;

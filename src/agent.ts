@@ -26,9 +26,13 @@ export type AgentStep =
   | { op: 'deadlines' }
   | { op: 'invoice' }
   | { op: 'translate'; lang: string }
-  | { op: 'summary' };
+  | { op: 'summary' }
+  | { op: 'grayscale' }
+  | { op: 'booklet' }
+  | { op: 'halves' }
+  | { op: 'accessible' };
 
-export const OPS = ['ocr', 'compress', 'watermark', 'headerfooter', 'bates', 'pagenum', 'rotate', 'delete', 'extract', 'crop', 'flatten', 'strip', 'pdfa', 'protect', 'sign', 'convert', 'deadlines', 'invoice', 'translate', 'summary'] as const;
+export const OPS = ['ocr', 'compress', 'watermark', 'headerfooter', 'bates', 'pagenum', 'rotate', 'delete', 'extract', 'crop', 'flatten', 'strip', 'pdfa', 'protect', 'sign', 'convert', 'deadlines', 'invoice', 'translate', 'summary', 'grayscale', 'booklet', 'halves', 'accessible'] as const;
 
 const n = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -60,6 +64,10 @@ export function parsePlan(input: string, numPages: number): AgentStep[] {
     const c = n(cl);
     const q = quoted(cl);
     if (/\bocr\b|cherchable|reconnaissance de texte|rendre.*recherch/.test(c)) steps.push({ op: 'ocr' });
+    else if (/niveaux? de gris|noir et blanc|grayscale|sans couleur/.test(c)) steps.push({ op: 'grayscale' });
+    else if (/livret|brochure|cahier|booklet/.test(c)) steps.push({ op: 'booklet' });
+    else if (/coupe.*(en deux|moitie)|double page|en deux pages/.test(c)) steps.push({ op: 'halves' });
+    else if (/accessib|lecteur d.ecran|pdf\s*\/?\s*ua|malvoyant/.test(c)) steps.push({ op: 'accessible' });
     else if (/compress|allege|reduire? la taille|plus leger/.test(c)) steps.push({ op: 'compress', level: /fort|maximum|beaucoup|max/.test(c) ? 'forte' : 'sans-perte' });
     else if (/filigrane|watermark/.test(c)) steps.push({ op: 'watermark', text: q ?? (/confidentiel/.test(c) ? 'CONFIDENTIEL' : /brouillon/.test(c) ? 'BROUILLON' : /copie/.test(c) ? 'COPIE' : 'CONFIDENTIEL') });
     else if (/bates/.test(c)) steps.push({ op: 'bates', prefix: q ?? cl.match(/pr[ée]fixe\s+([A-Z0-9_-]+)/i)?.[1] ?? 'NOVA' });
@@ -97,7 +105,7 @@ export function parsePlan(input: string, numPages: number): AgentStep[] {
 /** Plan demandé à l'IA locale quand les règles ne reconnaissent rien. */
 export async function planWithAi(input: string, numPages: number, ai: AiSettings, signal?: AbortSignal): Promise<AgentStep[]> {
   const sys = `Tu transformes une demande en plan d'actions sur un PDF de ${numPages} pages. Réponds UNIQUEMENT par un tableau JSON d'objets. Actions possibles (champ "op") :
-ocr ; compress {level:"sans-perte"|"forte"} ; watermark {text} ; headerfooter {where:"header"|"footer", text} (variables {page} {total} {date} {fichier}) ; bates {prefix} ; pagenum ; rotate {pages:[numéros base 1]|"all", angle:90|180|270} ; delete {pages:[...]} ; extract {pages:[...]} ; crop {mm} ; flatten ; strip ; pdfa ; protect {password} ; sign ; convert {to:"docx"|"xlsx"|"pptx"|"png"|"txt"} ; deadlines ; invoice ; translate {lang} ; summary.
+ocr ; grayscale ; booklet ; halves ; accessible ; compress {level:"sans-perte"|"forte"} ; watermark {text} ; headerfooter {where:"header"|"footer", text} (variables {page} {total} {date} {fichier}) ; bates {prefix} ; pagenum ; rotate {pages:[numéros base 1]|"all", angle:90|180|270} ; delete {pages:[...]} ; extract {pages:[...]} ; crop {mm} ; flatten ; strip ; pdfa ; protect {password} ; sign ; convert {to:"docx"|"xlsx"|"pptx"|"png"|"txt"} ; deadlines ; invoice ; translate {lang} ; summary.
 Exemple : [{"op":"compress","level":"forte"},{"op":"sign"}]`;
   const out = await chat(ai, [{ role: 'system', content: sys }, { role: 'user', content: input }], () => {}, () => {}, signal, 'Plan d\'actions');
   const json = out.match(/\[[\s\S]*\]/)?.[0];
@@ -139,11 +147,15 @@ export function describe(s: AgentStep): string {
     case 'invoice': return 'Extraire les données de facture / relevé vers Excel';
     case 'translate': return `Traduire en ${s.lang}`;
     case 'summary': return 'Résumer le document';
+    case 'grayscale': return 'Convertir en niveaux de gris';
+    case 'booklet': return 'Mettre en livret (impression recto verso, pliage)';
+    case 'halves': return 'Couper chaque page en deux';
+    case 'accessible': return 'Créer une version accessible (balisée, PDF/UA)';
   }
 }
 
 /** Étapes qui modifient le document lui-même (les autres produisent un fichier à part). */
-export const modifies = (s: AgentStep) => !['extract', 'convert', 'deadlines', 'invoice', 'translate', 'summary'].includes(s.op);
+export const modifies = (s: AgentStep) => !['extract', 'convert', 'deadlines', 'invoice', 'translate', 'summary', 'accessible'].includes(s.op);
 
 export async function rotatePages(bytes: Uint8Array, pages: number[] | 'all', angle: number) {
   const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
