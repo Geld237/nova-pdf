@@ -53,9 +53,17 @@ Analyse de la bibliographie réécrite : lecture d’après la mise en page (deu
 ### v1.6.4
 Revue de tous les outils. OCR : le moteur de reconnaissance est livré avec l’application (seules les données de langue sont téléchargées, une fois, avec un serveur de secours) ; progression en français et message clair en cas d’échec au lieu d’un blocage silencieux. Découper : plusieurs morceaux sont réunis dans une seule archive .zip au lieu de déclencher un téléchargement par fichier.
 
+## v1.7 — disponible ✅
+**Combler les manques** : Word, Excel, PowerPoint, OpenDocument, HTML et Markdown → PDF hors ligne (PDF balisés, accessibles) ; page web → PDF ; facture électronique **Factur-X** (profil BASIC WL, PDF/A-3 + XML, vérification des totaux, SIRET, TVA et IBAN ; lecture d'une facture Factur-X reçue) ; niveaux de gris ; livret ; couper les doubles pages en deux ; vérification **PDF/A** et **PDF/UA**.
+**IA** : modèles Qwen 3.5 (0,8B à 9B) ; questions sur toute la bibliothèque ; images et graphiques lus par un modèle de vision local (Phi-3.5 vision) ; l'assistant enchaîne aussi niveaux de gris, livret, découpe et version accessible ; remplissage d'un formulaire avec son profil même quand les champs ont des noms inhabituels.
+**Recherche** : bibliothèque de références (DOI, arXiv, ISBN, import BibTeX ; citations APA, IEEE, Vancouver ; export BibTeX et RIS) ; vérification des articles rétractés, nombre de citations et résumés (OpenAlex) ; aller d'un endroit du PDF à la ligne du source LaTeX et inversement (SyncTeX) ; partage chiffré des annotations (AES-256).
+**Accessibilité** : version accessible balisée (titres, listes, tableaux, ordre de lecture, en-têtes écartés) avec textes alternatifs proposés par l'IA ; réécriture « Facile à lire et à comprendre » ; voix naturelles hors ligne (Piper).
+**Organisations** : horodatage RFC 3161 des signatures (PAdES B-T, services qualifiés eIDAS proposés) ; fichier `policy.json` (IA en ligne interdite, serveur Ollama partagé, outils masqués, extensions, mises à jour) — voir [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md) ; catalogue d'extensions.
+
 ## Prochaines idées 💡
-- [ ] Validation PDF/A intégrée (veraPDF) et intégration des polices standard manquantes
-- [ ] Word / Excel / PowerPoint → PDF hors ligne
+- [ ] Validation PDF/A complète (veraPDF) ; la v1.7 fait une vérification des points essentiels
+- [ ] Signature qualifiée eIDAS (QES) avec carte ou clé matérielle et liste de confiance européenne
+- [ ] Interface traduite en anglais et dans d'autres langues
 - [ ] Réagencement du texte sur toute la page (les paragraphes suivants se décalent)
 - [ ] **Reconnaissance vocale 100 % locale** (Whisper en WebGPU)
 - [ ] **Widgets natifs** d'écran d'accueil et application montre native (watchOS, Wear OS)

@@ -83,6 +83,11 @@ Nova PDF fait dans le navigateur ce que font les lecteurs PDF du marché (lire, 
 - Export PNG / JPG / texte / Markdown, création d'un PDF à partir d'images
 - **Comparaison de deux versions** (différences ligne à ligne)
 - Optimisation de la taille, impression
+- **Word, Excel, PowerPoint, OpenDocument, HTML, Markdown → PDF** hors ligne, et **page web → PDF**
+- **Facture électronique Factur-X** (PDF/A-3 + XML, profil BASIC WL) : création, contrôle des totaux, SIRET, TVA et IBAN, lecture d'une facture reçue
+- **Niveaux de gris**, **livret** (impression recto verso pliée), **couper les doubles pages en deux**
+- **Vérification PDF/A et PDF/UA** (points essentiels), **version accessible balisée** avec textes alternatifs, réécriture **Facile à lire**
+- **Horodatage des signatures** (RFC 3161, PAdES B-T ; services qualifiés eIDAS proposés)
 
 ### Bibliothèque
 - Tous les PDF ouverts sont rangés automatiquement (désactivable) : **dossiers**, **étiquettes**, **favoris**, documents récents sur l'accueil
@@ -105,6 +110,10 @@ Nova PDF fait dans le navigateur ce que font les lecteurs PDF du marché (lire, 
 - **Podcast** : l'IA écrit un dialogue à deux voix (Léa et Max) lu par la synthèse vocale
 - **Mode présentation** : plein écran, **pointeur laser**, dessin éphémère, écran noir/blanc, chronomètre
 - **Police OpenDyslexic** et **règle de lecture** (masque au-dessus et au-dessous de la ligne)
+- **Bibliothèque de références** : ajout par DOI, arXiv, ISBN ou BibTeX, citations APA / IEEE / Vancouver, export BibTeX et RIS, articles rétractés signalés (OpenAlex)
+- **LaTeX ↔ PDF** (SyncTeX) : un clic dans la page donne le fichier et la ligne du source, ouverture dans VS Code, TeXstudio ou Sublime Text
+- **Partage chiffré des annotations** (AES-256, phrase de passe)
+- **Voix naturelles hors ligne** (Piper) pour la lecture à voix haute
 - **Recherche universitaire** : extraction de la bibliographie et des DOI, export **BibTeX** et **RIS** (Zotero, Mendeley, EndNote), notices Crossref (facultatif, en ligne), **aperçu d'une référence au survol** d'un appel `[12]`
 
 ### Mobile et voix
@@ -139,7 +148,7 @@ Quatre moteurs, tous locaux, choisis automatiquement (✦ IA → ⚙ → « Auto
 - On peut aussi charger son propre modèle **.gguf** depuis le disque.
 
 Détails :
-- **WebLLM** : le modèle s'exécute *dans le navigateur* via WebGPU (Chrome / Edge récents). Modèles proposés : Qwen 2.5 (1,5B, 3B, 7B), Llama 3.2 3B, Phi-4 mini. Téléchargé une fois, puis mis en cache.
+- **WebLLM** : le modèle s'exécute *dans le navigateur* via WebGPU (Chrome / Edge récents). Modèles proposés : Qwen 3.5 (0,8B, 2B, 4B, 9B), Qwen 2.5, Llama 3.2 3B, Phi-4 mini ; Phi-3.5 vision pour les images. Téléchargé une fois, puis mis en cache.
 - **Ollama** : utilise les modèles installés sur votre ordinateur.
 
 ---
@@ -152,21 +161,21 @@ Comparaison avec les outils d'Adobe Acrobat et de PDF24. ✅ disponible · 🟡 
 |---|---|---|---|
 | Exporter / convertir le PDF | ✅ Word (titres, tableaux), Excel (tableaux), PowerPoint, HTML, PNG, JPG, TXT, MD | Fusionner | ✅ |
 | Modifier un PDF | ✅ texte existant, images, déplacement, filigrane, numéros | Compresser / optimiser web | ✅ / 🟡 (linéarisation 🔜) |
-| Créer un PDF | ✅ images, caméra, vierge, texte · 🔜 Office | Protéger / déverrouiller | ✅ AES-256 |
+| Créer un PDF | ✅ images, caméra, vierge, texte, Word, Excel, PowerPoint, OpenDocument, HTML, page web | Protéger / déverrouiller | ✅ AES-256 |
 | Combiner, organiser, trier, pivoter, supprimer, extraire | ✅ | Découper | ✅ |
 | Assistant IA, résumé génératif | ✅ 100 % local | PDF en images | ✅ |
 | Demander des signatures électroniques | ✅ (envoi par partage, sans serveur) | Extraire les images | 🟡 JPEG |
 | Scan et OCR | ✅ | Filigrane, numéros, en-tête / pied, Bates | ✅ |
 | Biffer (caviarder) | ✅ suppression réelle | Signer, annoter | ✅ |
 | Ajouter un tampon | ✅ | Recadrer | ✅ |
-| Utiliser un certificat | ✅ PAdES (.p12/.pfx ou certificat personnel) | Aplatir | ✅ |
-| Prépresse | 🔜 | Métadonnées (modifier / supprimer) | ✅ |
+| Utiliser un certificat | ✅ PAdES B-B / B-T horodaté (.p12/.pfx ou certificat personnel) | Aplatir | ✅ |
+| Prépresse | 🟡 niveaux de gris, livret, découpe des doubles pages | Métadonnées (modifier / supprimer) | ✅ |
 | Mesurer des objets | ✅ distances à l'échelle · 🔜 surfaces | Préférences d'affichage | ✅ |
 | Comparer des fichiers | ✅ texte | Plusieurs pages par feuille | ✅ |
 | Contenu multimédia | 🟡 pièces jointes | Changer le format des pages | ✅ |
 | Envoyer pour commentaires | ✅ envoi du PDF annoté | Réparer | ✅ |
 | Actions guidées (lots) | ✅ traitement par lots, ZIP | Signets | ✅ |
-| Préparer l'accessibilité, normes PDF/A | 🟡 export PDF/A-2b · accessibilité 🔜 | Créer un formulaire à remplir | ✅ reconnaissance automatique, listes, boutons radio, export Excel |
+| Préparer l'accessibilité, normes PDF/A | ✅ version balisée PDF/UA, textes alternatifs, export PDF/A-2b, Factur-X (PDF/A-3) · 🟡 vérification des points essentiels | Créer un formulaire à remplir | ✅ reconnaissance automatique, listes, boutons radio, export Excel |
 | Index de recherche | 🟡 index local du document | JavaScript | non prévu (sécurité) |
 
 ---
@@ -300,6 +309,10 @@ Les annotations sont stockées dans un modèle indépendant (coordonnées du vie
 - Exceptions explicites : la **reconnaissance vocale** utilise celle du navigateur (Chrome peut l'envoyer à Google) ; la connexion entre appareils peut utiliser un serveur STUN public pour trouver le chemin (aucune donnée de document n'y passe) ; les notices **Crossref** n'envoient que les DOI.
 - L'IA tourne localement (WebGPU ou Ollama sur `localhost`).
 - Seuls téléchargements réseau : les poids du modèle IA et les données de langue OCR, une seule fois, depuis leurs CDN publics.
+
+## Organisations
+
+Un fichier `policy.json` fixe des règles communes (IA en ligne interdite, serveur Ollama partagé, outils masqués, extensions, mises à jour). Voir [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md).
 
 ## Feuille de route
 
