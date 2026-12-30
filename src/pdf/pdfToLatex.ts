@@ -53,7 +53,7 @@ function citations(s: string, refs: RefEntry[], numbered: boolean): { s: string;
     return { s, n };
   }
   // auteur-année : index (nom du premier auteur, année) → clé
-  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘`]/g, "'").toLowerCase();
   const index = new Map<string, string[]>();
   refs.forEach((e, i) => {
     const fam = (e.authors[0] ?? '').split(',')[0].trim().split(/\s+/).pop();

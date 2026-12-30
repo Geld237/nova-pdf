@@ -421,7 +421,7 @@ export async function extractReferencesFromPdf(pdf: PDFDocumentProxy, texts?: Pa
   return segment(lines.slice(start)).map((c) => parseEntry(c.raw, c.page, c.n));
 }
 
-const esc = (s = '') => s.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+const esc = (s = '') => s.replace(/[{}]/g, '').replace(/\\/g, '').replace(/([&%$#_])/g, '\\$1').replace(/\s+/g, ' ').trim();
 
 /** Clé BibTeX d'une entrée (la même que dans toBibTeX). */
 export const refKey = (e: RefEntry, i: number) => keyOf(e, i);
@@ -431,7 +431,10 @@ export const isBibHeading = (s: string) => HEAD.test(s) && !WEAK_HEAD.test(s);
 export const isAfterBib = (s: string) => STOP.test(s);
 
 function keyOf(e: RefEntry, i: number) {
-  const last = (e.authors[0] ?? 'ref').split(/[ ,]/)[0].normalize('NFD').replace(/[^A-Za-z]/g, '').toLowerCase() || 'ref';
+  const a0 = (e.authors[0] ?? 'ref').trim();
+  // nom de famille : avant la virgule (« Brown, P. ») ou dernier mot (« P. Brown »)
+  const fam = a0.includes(',') ? a0.split(',')[0] : a0.split(/\s+/).filter((w) => !/^[A-Z]\.?(-[A-Z]\.?)?$/.test(w)).pop() ?? a0;
+  const last = fam.normalize('NFD').replace(/[^A-Za-z]/g, '').toLowerCase() || 'ref';
   return `${last}${e.year ?? ''}${String.fromCharCode(97 + (i % 26))}`;
 }
 

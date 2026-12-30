@@ -53,6 +53,12 @@ Analyse de la bibliographie réécrite : lecture d’après la mise en page (deu
 ### v1.6.4
 Revue de tous les outils. OCR : le moteur de reconnaissance est livré avec l’application (seules les données de langue sont téléchargées, une fois, avec un serveur de secours) ; progression en français et message clair en cas d’échec au lieu d’un blocage silencieux. Découper : plusieurs morceaux sont réunis dans une seule archive .zip au lieu de déclencher un téléchargement par fichier.
 
+## v1.8 — disponible ✅
+**Présentation** : caméra incrustée sur les diapositives (rond, carré arrondi, carré, étoile, hexagone, cœur ; dans un coin ou n'importe où, taille réglable), arrière-plan réel, flou, couleur, image fournie ou image personnelle (détourage sur l'appareil) ; enregistrement vidéo (diapositives, annotations, pointeur, caméra et micro) ou audio seul, avec pause.
+**Conversion** : un seul outil « Convertir » (ce PDF vers Word, LaTeX, Excel, PowerPoint, HTML, Markdown, texte, images ; fichiers et pages web vers PDF ; audio et vidéo vers texte) ; PDF vers Word qui garde la mise en page (polices, couleurs, colonnes, tableaux, images et graphiques à leur place, en-têtes et pieds de page) ; PDF vers LaTeX (projet Overleaf : main.tex, references.bib, figures, appels transformés en \cite) ; transcription locale avec Whisper, sous-titres SRT et VTT.
+**Références** : choix du bon titre de bibliographie, entrées contrôlées une à une (remerciements, annexes et notes écartés), notes de bas de page ignorées, rapport de vérification (numérotation, entrées incomplètes, références non citées, doublons).
+**IA** : Qwen 4 (35B-A3B) proposé avec Ollama.
+
 ## v1.7 — disponible ✅
 **Combler les manques** : Word, Excel, PowerPoint, OpenDocument, HTML et Markdown → PDF hors ligne (PDF balisés, accessibles) ; page web → PDF ; facture électronique **Factur-X** (profil BASIC WL, PDF/A-3 + XML, vérification des totaux, SIRET, TVA et IBAN ; lecture d'une facture Factur-X reçue) ; niveaux de gris ; livret ; couper les doubles pages en deux ; vérification **PDF/A** et **PDF/UA**.
 **IA** : modèles Qwen 3.5 (0,8B à 9B) ; questions sur toute la bibliothèque ; images et graphiques lus par un modèle de vision local (Phi-3.5 vision) ; l'assistant enchaîne aussi niveaux de gris, livret, découpe et version accessible ; remplissage d'un formulaire avec son profil même quand les champs ont des noms inhabituels.

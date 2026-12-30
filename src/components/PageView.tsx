@@ -159,7 +159,8 @@ function PageViewImpl(p: Props) {
       if (cancelled || !page) return;
       const vp = page.getViewport({ scale: p.scale });
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const canvas = canvasRef.current!;
+      const canvas = canvasRef.current;
+      if (!canvas) return; // page retirée entre-temps (onglet fermé ou changé)
       canvas.width = Math.floor(vp.width * dpr);
       canvas.height = Math.floor(vp.height * dpr);
       canvas.style.width = `${vp.width}px`;
@@ -176,7 +177,8 @@ function PageViewImpl(p: Props) {
       }
       if (cancelled) return;
       setRendered(true);
-      const container = textRef.current!;
+      const container = textRef.current;
+      if (!container) return;
       container.replaceChildren();
       container.style.setProperty('--total-scale-factor', String(p.scale));
       container.style.setProperty('--scale-factor', String(p.scale));

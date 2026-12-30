@@ -83,7 +83,7 @@ Nova PDF fait dans le navigateur ce que font les lecteurs PDF du marché (lire, 
 - Export PNG / JPG / texte / Markdown, création d'un PDF à partir d'images
 - **Comparaison de deux versions** (différences ligne à ligne)
 - Optimisation de la taille, impression
-- **Word, Excel, PowerPoint, OpenDocument, HTML, Markdown → PDF** hors ligne, et **page web → PDF**
+- **Un seul outil « Convertir »** : ce PDF vers Word (mise en page conservée), **LaTeX** (projet Overleaf avec bibliographie), Excel, PowerPoint, HTML, Markdown, texte, images ; Word, Excel, PowerPoint, OpenDocument, HTML, Markdown, images et pages web vers PDF ; **audio et vidéo vers texte** (Whisper sur l'appareil, sous-titres SRT)
 - **Facture électronique Factur-X** (PDF/A-3 + XML, profil BASIC WL) : création, contrôle des totaux, SIRET, TVA et IBAN, lecture d'une facture reçue
 - **Niveaux de gris**, **livret** (impression recto verso pliée), **couper les doubles pages en deux**
 - **Vérification PDF/A et PDF/UA** (points essentiels), **version accessible balisée** avec textes alternatifs, réécriture **Facile à lire**
@@ -114,6 +114,7 @@ Nova PDF fait dans le navigateur ce que font les lecteurs PDF du marché (lire, 
 - **LaTeX ↔ PDF** (SyncTeX) : un clic dans la page donne le fichier et la ligne du source, ouverture dans VS Code, TeXstudio ou Sublime Text
 - **Partage chiffré des annotations** (AES-256, phrase de passe)
 - **Voix naturelles hors ligne** (Piper) pour la lecture à voix haute
+- **Présentation avec caméra** : incrustation en rond, carré, étoile…, fond flou ou remplacé, **enregistrement vidéo ou audio** de la présentation
 - **Recherche universitaire** : extraction de la bibliographie et des DOI, export **BibTeX** et **RIS** (Zotero, Mendeley, EndNote), notices Crossref (facultatif, en ligne), **aperçu d'une référence au survol** d'un appel `[12]`
 
 ### Mobile et voix
