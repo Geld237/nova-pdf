@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Nova PDF utilise la caméra pour vous filmer pendant une présentation et pour scanner des documents.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nova PDF utilise le micro pour enregistrer une présentation, dicter des notes et transcrire un audio.</string>
+</dict>
+</plist>

@@ -86,7 +86,9 @@
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Nova PDF utilise la caméra pour scanner des documents.</string>
+	<string>Nova PDF utilise la caméra pour scanner des documents et vous filmer pendant une présentation.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nova PDF utilise le micro pour enregistrer une présentation, dicter des notes et transcrire un audio.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Nova PDF peut importer des photos pour créer un PDF.</string>
 </dict>
