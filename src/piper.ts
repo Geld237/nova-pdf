@@ -11,6 +11,8 @@ export const PIPER_VOICES = [
 export type PiperVoice = (typeof PIPER_VOICES)[number]['id'];
 
 const lib = () => import('@mintplex-labs/piper-tts-web');
+/** onnxruntime-web 1.31.1 : version fixée dans package.json */
+const ORT_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 
 export async function piperStored(): Promise<string[]> {
   try {
@@ -42,6 +44,13 @@ export class PiperPlayer {
   }
   async play(parts: { text: string; onStart?: () => void }[], onEnd?: () => void, onError?: (e: Error) => void) {
     const t = await lib();
+    // moteur ONNX de la même version que celui de l'application (sinon le WebAssembly ne correspond pas)
+    try {
+      await t.TtsSession.create({ voiceId: this.voice, wasmPaths: { onnxWasm: ORT_CDN, piperData: `${t.WASM_BASE}.data`, piperWasm: `${t.WASM_BASE}.wasm` } });
+    } catch (e) {
+      onError?.(e as Error);
+      return;
+    }
     const synth = (s: string) => t.predict({ text: s, voiceId: this.voice });
     let next = parts.length ? synth(parts[0].text) : null;
     try {

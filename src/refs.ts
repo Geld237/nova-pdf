@@ -103,9 +103,39 @@ async function linesFromPdf(pdf: PDFDocumentProxy, from: number): Promise<Line[]
   return out;
 }
 
-/** Début de la bibliographie : dernier titre de section reconnu ; à défaut, dernier bloc de lignes [1] [2] [3]. */
+/** Titres faibles : ils peuvent aussi annoncer une note de tableau ou de figure. */
+const WEAK_HEAD = /^\s*(?:sources?|notes?)\s*:?\s*$/i;
+/** Prose qui n'est pas une référence (remerciements, démonstrations, notes de tableau). */
+const PROSE = /\b(?:we (?:thank|are grateful|acknowledge)|i (?:thank|am grateful)|gratefully acknowledged?|financial support|funding from|remaining errors|nous remercions|je remercie|proof of|let \$?[a-z]\b|lemma \d|proposition \d|theorem \d|shaded areas|authors'? (?:own )?calculations|standard errors in parentheses|\*\*\* p\s*<)/i;
+
+/** Ressemblance d'une ligne (ou d'une entrée) avec une référence bibliographique, entre -2 et 3. */
+function refLike(s: string): number {
+  let v = 0;
+  if (/\b(?:1[6-9]|20)\d{2}[a-z]?\b/.test(s)) v++;
+  if (startsLikeAuthor(s) || /^\s*(?:\[\d{1,4}\]|\d{1,4}[.)]\s)/.test(s)) v++;
+  if (/doi|https?:\/\/|\bpp?\.\s*\d|\b\d+\s*\(\d+\)|vol\.|journal|review|press|university|working paper|revue|éditions?/i.test(s)) v += 0.5;
+  if (PROSE.test(s)) v -= 2;
+  return v;
+}
+
+/** Début de la bibliographie : le titre de section suivi des lignes les plus « bibliographiques » ;
+ *  à défaut, dernier bloc de lignes [1] [2] [3]. */
 function findStart(lines: Line[]): number {
-  for (let i = lines.length - 1; i >= 0; i--) if (HEAD.test(lines[i].s)) return i + 1;
+  let best = -1;
+  let bestScore = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!HEAD.test(lines[i].s)) continue;
+    const next = lines.slice(i + 1, i + 26);
+    if (!next.length) continue;
+    const score = next.reduce((a, l) => a + Math.max(0, refLike(l.s)), 0) / next.length;
+    const need = WEAK_HEAD.test(lines[i].s) ? 1.2 : 0.35;
+    // à score proche, le titre le plus tardif l'emporte (une table des matières cite aussi « Références »)
+    if (score >= need && score >= bestScore * 0.85) {
+      best = i + 1;
+      bestScore = Math.max(score, bestScore);
+    }
+  }
+  if (best >= 0) return best;
   for (let i = lines.length - 1; i >= 0; i--) {
     if (/^\[1\]/.test(lines[i].s) && lines.slice(i, i + 40).filter((l) => /^\[\d+\]/.test(l.s)).length >= 3) return i;
   }
@@ -181,6 +211,7 @@ interface Chunk {
 }
 
 function segment(lines: Line[]): Chunk[] {
+  dropped = [];
   // en-têtes et pieds de page : courtes lignes identiques (aux numéros près) sur plusieurs pages
   const pagesOf = new Map<string, Set<number>>();
   const keyOf = (s: string) => s.replace(/\d+/g, '#').toLowerCase();
@@ -195,7 +226,13 @@ function segment(lines: Line[]): Chunk[] {
   for (const l of edge) if (l.s.length < 90 && !/doi|https?:/i.test(l.s)) pagesOf.set(keyOf(l.s), (pagesOf.get(keyOf(l.s)) ?? new Set()).add(l.page));
   // retire numéros de page seuls et en-têtes, et s'arrête à l'annexe ou aux remerciements
   const ls: Line[] = [];
+  // notes de bas de page : petit corps, en bas de page, commençant par un appel de note
+  const bodySize = median(lines.map((l) => l.size ?? 0).filter(Boolean));
+  const pageBottom = new Map<number, number>();
+  for (const l of lines) if (l.y != null) pageBottom.set(l.page, Math.min(pageBottom.get(l.page) ?? Infinity, l.y));
+  const isFootnote = (l: Line) => l.size != null && bodySize > 0 && l.size < bodySize * 0.92 && /^\s*(?:\d{1,2}|[*†‡§])\s?\p{Lu}/u.test(l.s) && !/\b(?:1[6-9]|20)\d{2}\b.*\b(?:pp?\.|\d+\s*\(\d+\))/.test(l.s);
   for (const l of lines) {
+    if (isFootnote(l)) continue;
     if (STOP.test(l.s) && ls.length > 2) break;
     if (/^\s*\d{1,4}\s*$/.test(l.s) || /^\s*page \d+/i.test(l.s)) continue;
     if (edge.has(l) && (pagesOf.get(keyOf(l.s))?.size ?? 0) >= 2) continue;
@@ -292,8 +329,26 @@ function segment(lines: Line[]): Chunk[] {
       out.push({ raw: m && numbered ? l.s.slice(m[0].length) : l.s, page: l.page, n: m && numbered ? +m[1] : undefined });
     } else out[out.length - 1].raw = joinLine(out[out.length - 1].raw, l.s);
   });
-  return out.filter((c) => c.raw.length > 12).slice(0, 800);
+  // contrôle de chaque entrée : la prose (remerciements, annexes, notes) est écartée,
+  // et la bibliographie s'arrête après trois entrées douteuses de suite
+  const kept: Chunk[] = [];
+  let bad = 0;
+  for (const c of out.filter((c) => c.raw.length > 12)) {
+    const v = refLike(c.raw);
+    const ok = v >= 1.5 || (v >= 1 && c.raw.length < 600 && !PROSE.test(c.raw));
+    if (ok) {
+      kept.push(c);
+      bad = 0;
+    } else {
+      dropped.push(c.raw.slice(0, 160));
+      if (++bad >= 3 && kept.length >= 3) break;
+    }
+  }
+  return kept.slice(0, 800);
 }
+
+/** Entrées écartées au dernier passage (pour le rapport de vérification). */
+let dropped: string[] = [];
 
 // ------------------------------------------------------------------ lecture d'une référence
 
@@ -356,10 +411,9 @@ export async function extractReferencesFromPdf(pdf: PDFDocumentProxy, texts?: Pa
   // on ne relit en détail que les pages à partir de celle qui contient le titre de la bibliographie
   let from = 0;
   if (texts) {
-    for (let i = texts.length - 1; i >= 0; i--) if (linesFromText([texts[i]]).some((l) => HEAD.test(l.s))) {
-      from = i;
-      break;
-    }
+    const all = linesFromText(texts);
+    const k = findStart(all);
+    if (k > 0) from = all[k - 1].page;
   }
   const lines = await linesFromPdf(pdf, from);
   const start = findStart(lines);
@@ -368,6 +422,13 @@ export async function extractReferencesFromPdf(pdf: PDFDocumentProxy, texts?: Pa
 }
 
 const esc = (s = '') => s.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+
+/** Clé BibTeX d'une entrée (la même que dans toBibTeX). */
+export const refKey = (e: RefEntry, i: number) => keyOf(e, i);
+
+/** Titre de bibliographie (« References », « Bibliographie »…) et section qui la suit (annexe, remerciements). */
+export const isBibHeading = (s: string) => HEAD.test(s) && !WEAK_HEAD.test(s);
+export const isAfterBib = (s: string) => STOP.test(s);
 
 function keyOf(e: RefEntry, i: number) {
   const last = (e.authors[0] ?? 'ref').split(/[ ,]/)[0].normalize('NFD').replace(/[^A-Za-z]/g, '').toLowerCase() || 'ref';
@@ -426,4 +487,77 @@ export function refMap(entries: RefEntry[]): Map<number, string> {
   const m = new Map<number, string>();
   entries.forEach((e, i) => m.set(e.n ?? i + 1, e.raw));
   return m;
+}
+
+// ------------------------------------------------------------------ vérification
+
+export interface RefCheck {
+  count: number;
+  numbered: boolean;
+  /** numéros absents d'une liste numérotée (références perdues ou mal lues) */
+  missingNumbers: number[];
+  /** entrées incomplètes : ni auteur, ni année, ou titre introuvable */
+  incomplete: { i: number; raw: string; why: string }[];
+  /** passages écartés parce qu'ils ne sont pas des références (remerciements, annexes, notes) */
+  dropped: string[];
+  /** entrées jamais citées dans le texte (auteur-année ou [n]) */
+  uncited: number[];
+  /** appels [n] du texte sans entrée correspondante */
+  orphanCalls: number[];
+  /** doublons probables */
+  duplicates: [number, number][];
+}
+
+/** Contrôle la bibliographie extraite avant de l'exporter. */
+export function checkReferences(entries: RefEntry[], texts: PageText[] | null): RefCheck {
+  const numbered = entries.length > 2 && entries.filter((e) => e.n != null).length >= entries.length * 0.8;
+  const missingNumbers: number[] = [];
+  if (numbered) {
+    const have = new Set(entries.map((e) => e.n));
+    const max = Math.max(...entries.map((e) => e.n ?? 0));
+    for (let k = 1; k <= max; k++) if (!have.has(k)) missingNumbers.push(k);
+  }
+  const incomplete = entries
+    .map((e, i) => ({ i, raw: e.raw, why: !e.authors.length && !/^[A-Z]{2,}/.test(e.raw) ? 'auteur non reconnu' : !e.year && !/n\.\s?d\.|s\.\s?d\.|forthcoming|à paraître|in press/i.test(e.raw) ? 'année absente' : !e.title ? 'titre non reconnu' : '' }))
+    .filter((x) => x.why);
+  // citations dans le corps du texte (avant la bibliographie)
+  const uncited: number[] = [];
+  const orphanCalls: number[] = [];
+  if (texts?.length) {
+    const firstRefPage = Math.min(...entries.map((e) => e.page));
+    const body = texts
+      .filter((t) => t.page <= firstRefPage)
+      .map((t) => t.text)
+      .join(' ')
+      .replace(/\s+/g, ' ');
+    const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const nb = norm(body);
+    if (numbered) {
+      const calls = new Set<number>();
+      for (const m of body.matchAll(/\[(\d{1,4}(?:\s*[-–,]\s*\d{1,4})*)\]/g))
+        for (const part of m[1].split(/\s*,\s*/)) {
+          const [a, b] = part.split(/\s*[-–]\s*/).map(Number);
+          for (let k = a; k <= (b || a) && k - a < 200; k++) calls.add(k);
+        }
+      const have = new Set(entries.map((e) => e.n));
+      entries.forEach((e, i) => e.n != null && !calls.has(e.n) && uncited.push(i));
+      for (const c of calls) if (!have.has(c) && c <= entries.length + 50) orphanCalls.push(c);
+    } else
+      entries.forEach((e, i) => {
+        const fam = norm((e.authors[0] ?? '').split(/,/)[0].trim().split(/\s+/).pop() ?? '');
+        if (!fam || !e.year) return;
+        // « Smith (2020) », « (Smith, 2020) », « Smith et al., 2020 », « Smith and Lee 2020a »
+        const re = new RegExp(`${fam.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^()]{0,80}?\\(?${e.year}`, 'i');
+        if (!re.test(nb)) uncited.push(i);
+      });
+  }
+  const key = (e: RefEntry) => (e.doi ? `doi:${e.doi.toLowerCase()}` : `${(e.title ?? e.raw).normalize('NFD').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 60)}|${e.year ?? ''}`);
+  const seen = new Map<string, number>();
+  const duplicates: [number, number][] = [];
+  entries.forEach((e, i) => {
+    const k = key(e);
+    if (seen.has(k)) duplicates.push([seen.get(k)!, i]);
+    else seen.set(k, i);
+  });
+  return { count: entries.length, numbered, missingNumbers, incomplete, dropped: [...dropped], uncited, orphanCalls: orphanCalls.sort((a, b) => a - b), duplicates };
 }

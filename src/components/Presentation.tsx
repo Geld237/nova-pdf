@@ -3,6 +3,7 @@ import type { PDFDocumentProxy } from '../pdf/engine';
 import type { Annotation } from '../types';
 import type { PresentMsg } from './Audience';
 import { DEFAULT_TIMER, TimerControls, TimerOverlay, type TimerState } from './PublicTimer';
+import { usePresStudio } from './PresStudio';
 import { closeAudience, hasSecondScreen, listScreens, moveAudience, openAudience, openChannel, putPresentDoc, type Channel, type ScreenInfo } from '../present';
 
 interface Props {
@@ -13,13 +14,15 @@ interface Props {
   bytes?: Uint8Array;
   fingerprint?: string;
   annotations?: Annotation[];
+  /** nom du document (fichiers enregistrés) */
+  name?: string;
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.abs(s) % 60).padStart(2, '0')}`;
 
 /** Mode présentation : plein écran, pointeur laser, dessin éphémère, écran noir/blanc, chronomètre,
  *  et vue présentateur (diapo suivante, notes, minuteur) avec l'affichage public sur un deuxième écran. */
-export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotations = [] }: Props) {
+export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotations = [], name = 'presentation' }: Props) {
   const [page, setPage] = useState(start);
   const [laser, setLaser] = useState(true);
   const [draw, setDraw] = useState(false);
@@ -35,6 +38,22 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
   const [notes, setNotes] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  // caméra incrustée et enregistrement (lisent l'état courant à chaque image)
+  const live = useRef({ ink: [] as [number, number][][], laser: null as [number, number] | null, blank: null as 'black' | 'white' | null });
+  const [toast, setToast] = useState('');
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(''), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+  const studio = usePresStudio({
+    slide: canvas,
+    ink: () => live.current.ink,
+    laser: () => live.current.laser,
+    blank: () => live.current.blank,
+    notify: setToast,
+    title: name.replace(/\.pdf$/i, ''),
+  });
   const nextCanvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const drawing = useRef(false);
@@ -240,6 +259,7 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
     const r = canvas.current!.getBoundingClientRect();
     return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] as [number, number];
   };
+  live.current = { ink: ink[page] ?? [], laser: laser ? rpos : null, blank };
   const elapsed = Math.floor((now - t0) / 1000);
   const left = target ? target * 60 - elapsed : 0;
   const cw = canvas.current?.getBoundingClientRect();
@@ -284,6 +304,7 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
         </svg>
       )}
       {laser && pos && <div className="laser" style={{ left: pos.x, top: pos.y }} />}
+      {studio.overlay}
       {blank && !presenter && <div className={`blank-screen ${blank}`} onClick={() => setBlank(null)} />}
       {blank && presenter && <div className="pres-blank-badge">Écran {blank === 'black' ? 'noir' : 'blanc'} affiché au public</div>}
     </div>
@@ -298,6 +319,8 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
       <button className={laser ? 'active' : ''} onClick={() => { setLaser(!laser); setDraw(false); }} title="Pointeur laser (L)">🔴 Laser</button>
       <button className={draw ? 'active' : ''} onClick={() => { setDraw(!draw); setLaser(false); }} title="Dessiner (D) · effacer (E)">✎ Dessiner</button>
       <button className={blank === 'black' ? 'active' : ''} onClick={() => setBlank(blank === 'black' ? null : 'black')} title="Écran noir (B)">■</button>
+      <span className="sep" />
+      {studio.buttons}
     </>
   );
 
@@ -379,6 +402,8 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
           </small>
         </aside>
         {grid && <SlideGrid pdf={pdf} current={page} onPick={(i) => { go(i); setGrid(false); }} onClose={() => setGrid(false)} />}
+        {studio.settings}
+        {toast && <div className="pres-toast">{toast}</div>}
       </div>
     );
 
@@ -390,6 +415,8 @@ export function Presentation({ pdf, start, onExit, bytes, fingerprint, annotatio
       </button>
       {grid && <SlideGrid pdf={pdf} current={page} onPick={(i) => { go(i); setGrid(false); }} onClose={() => setGrid(false)} />}
       <TimerOverlay t={qTimer} />
+      {studio.settings}
+      {toast && <div className="pres-toast">{toast}</div>}
       {timerPop && (
         <div className="pres-timer-pop" onPointerDown={(e) => e.stopPropagation()}>
           <TimerControls t={qTimer} set={setQTimer} compact />

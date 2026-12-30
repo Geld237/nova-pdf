@@ -1216,3 +1216,21 @@ a.btn { display: inline-flex; align-items: center; padding: 5px 10px; border: 1p
 body.synctex-armed [data-page] { cursor: crosshair !important; }
 .ext-catalog { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 6px 0; display: grid; gap: 6px; }
 .ext-catalog .ext-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.seg[role=tablist] { flex-wrap: wrap; margin-bottom: 6px; }
+.seg[role=tablist] button.on { background: var(--accent); color: #fff; border-color: transparent; }
+
+/* v1.8 : caméra et enregistrement en présentation */
+.pres-cam { position: fixed; z-index: 30; cursor: grab; touch-action: none; filter: drop-shadow(0 6px 18px rgba(0,0,0,.35)); }
+.pres-cam:active { cursor: grabbing; }
+.pres-cam canvas { width: 100% !important; height: 100% !important; display: block; pointer-events: none; }
+.pres-cam.loading { display: grid; place-items: center; background: rgba(0,0,0,.4); border-radius: 50%; color: #fff; font-size: 12px; }
+.pres-cam-panel { position: fixed; z-index: 40; right: 16px; bottom: 72px; width: 300px; max-height: 70vh; overflow: auto; background: var(--panel, #fff); color: var(--text, #111); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: grid; gap: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.35); font-size: 13px; }
+.pres-cam-panel .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pres-cam-panel label { display: grid; gap: 3px; }
+.pres-cam-panel label.check { display: flex; }
+.cam-shapes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.cam-shapes button.on { background: var(--accent); color: #fff; }
+.pres-rec { color: #ff453a; font-weight: 700; font-variant-numeric: tabular-nums; animation: rec-blink 1.2s infinite; }
+.pres-rec.paused { animation: none; opacity: .6; }
+@keyframes rec-blink { 50% { opacity: .45; } }
+.pres-toast { position: fixed; z-index: 50; left: 50%; bottom: 80px; transform: translateX(-50%); background: rgba(20,20,30,.92); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 13px; max-width: 70vw; }

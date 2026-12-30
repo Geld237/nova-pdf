@@ -161,7 +161,18 @@ export async function pdfToXlsx(pdf: PDFDocumentProxy, onProgress?: (i: number, 
 }
 
 // ------------------------------------------------------------------ PDF → Word (structure)
+/** PDF → Word : mise en page fidèle (pdfToWord) ; à défaut, conversion simple par blocs. */
 export async function pdfToDocxRich(pdf: PDFDocumentProxy, title: string, onProgress?: (i: number, n: number) => void): Promise<Blob> {
+  try {
+    const { pdfToWord } = await import('./pdfToWord');
+    return await pdfToWord(pdf, title, { onProgress });
+  } catch (e) {
+    console.warn('Conversion fidèle impossible, conversion simple', e);
+    return pdfToDocxBlocks(pdf, title, onProgress);
+  }
+}
+
+async function pdfToDocxBlocks(pdf: PDFDocumentProxy, title: string, onProgress?: (i: number, n: number) => void): Promise<Blob> {
   const d = await import('docx');
   const { Document, Packer, Paragraph, TextRun, HeadingLevel, PageBreak, Table, TableRow, TableCell, WidthType, BorderStyle } = d;
   const children: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[] = [];

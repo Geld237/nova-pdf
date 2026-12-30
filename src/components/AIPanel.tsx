@@ -1,4 +1,5 @@
 import { clickInput } from '../platform';
+import { OLLAMA_SUGGESTED } from '../ai/llm';
 import { cloudAllowed, getPolicy } from '../policy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AbortedError, aiDiagnostics, chat, lastEngine, customCpuModelName, gpuMarkedBroken, listOllamaModels, resetGpuFlag, setCustomCpuModel, CPU_MODELS, WEBLLM_MODELS, webGpuAvailable, type AiSettings, type ChatMessage } from '../ai/llm';
@@ -776,8 +777,21 @@ export function AIPanel(p: Props) {
                   {ollamaModels.map((m) => (
                     <option key={m} value={m} />
                   ))}
+                  {OLLAMA_SUGGESTED.filter((m) => !ollamaModels.includes(m.id)).map((m) => (
+                    <option key={m.id} value={m.id} label={m.label} />
+                  ))}
                 </datalist>
               </label>
+              <details>
+                <summary>Modèles conseillés</summary>
+                <ul className="muted" style={{ fontSize: 12.5, paddingLeft: 16 }}>
+                  {OLLAMA_SUGGESTED.map((m) => (
+                    <li key={m.id}>
+                      <code>ollama pull {m.id}</code> — {m.label}
+                    </li>
+                  ))}
+                </ul>
+              </details>
               <button
                 onClick={() =>
                   listOllamaModels(p.settings.ollamaUrl)

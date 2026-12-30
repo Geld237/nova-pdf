@@ -12,7 +12,16 @@ const OCR_FILES: Record<string, string> = {
   'ocr/tesseract-core-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',
   'ocr/tesseract-core-simd-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
   'ocr/tesseract-core-relaxedsimd-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js',
+  // détourage de la personne filmée (fond flou ou remplacé) en mode présentation : local, sans serveur
+  'selfie/selfie_segmentation.js': 'node_modules/@mediapipe/selfie_segmentation/selfie_segmentation.js',
+  'selfie/selfie_segmentation.binarypb': 'node_modules/@mediapipe/selfie_segmentation/selfie_segmentation.binarypb',
+  'selfie/selfie_segmentation.tflite': 'node_modules/@mediapipe/selfie_segmentation/selfie_segmentation.tflite',
+  'selfie/selfie_segmentation_landscape.tflite': 'node_modules/@mediapipe/selfie_segmentation/selfie_segmentation_landscape.tflite',
+  'selfie/selfie_segmentation_solution_simd_wasm_bin.js': 'node_modules/@mediapipe/selfie_segmentation/selfie_segmentation_solution_simd_wasm_bin.js',
+  'selfie/selfie_segmentation_solution_simd_wasm_bin.wasm': 'node_modules/@mediapipe/selfie_segmentation/selfie_segmentation_solution_simd_wasm_bin.wasm',
+  'selfie/selfie_segmentation_solution_simd_wasm_bin.data': 'node_modules/@mediapipe/selfie_segmentation/selfie_segmentation_solution_simd_wasm_bin.data',
 };
+const MIME: Record<string, string> = { js: 'text/javascript', wasm: 'application/wasm', tflite: 'application/octet-stream', binarypb: 'application/octet-stream', data: 'application/octet-stream' };
 function ocrEngine(): Plugin {
   return {
     name: 'nova-ocr-engine',
@@ -20,7 +29,7 @@ function ocrEngine(): Plugin {
       server.middlewares.use((req, res, next) => {
         const key = Object.keys(OCR_FILES).find((k) => req.url?.split('?')[0].endsWith('/' + k));
         if (!key) return next();
-        res.setHeader('Content-Type', 'text/javascript');
+        res.setHeader('Content-Type', MIME[key.split('.').pop() ?? 'js'] ?? 'application/octet-stream');
         res.end(readFileSync(new URL(OCR_FILES[key], import.meta.url)));
       });
     },
@@ -47,6 +56,15 @@ export default defineConfig({
     __BUILD_DATE__: JSON.stringify(new Date().toISOString()),
   },
   plugins: [
+    // moteur ONNX (Whisper, voix Piper) : chargé depuis le CDN à la première utilisation puis gardé en cache ;
+    // inutile d'alourdir de 40 Mo l'application et les installeurs
+    {
+      name: 'nova-drop-ort-wasm',
+      apply: 'build',
+      generateBundle(_o: unknown, bundle: Record<string, unknown>) {
+        for (const k of Object.keys(bundle)) if (/(^|\/)ort-wasm[^/]*\.wasm$/.test(k)) delete bundle[k];
+      },
+    },
     react(),
     ocrEngine(),
     VitePWA({
@@ -79,12 +97,13 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,mjs,wasm,woff2}', '**/*-latin-{400,700}-{normal,italic}-*.woff'],
         // Les moteurs d'IA (plusieurs Mo) ne sont téléchargés que si on utilise l'IA
         // (de même pour le moteur d'OCR, au premier usage de la reconnaissance de texte)
-        globIgnores: ['**/wllama-*.wasm', '**/lib-*.js', 'ocr/**'],
+        globIgnores: ['**/wllama-*.wasm', '**/lib-*.js', 'ocr/**', 'selfie/**', '**/ort-wasm*', '**/ort*.wasm'],
         runtimeCaching: [
           { urlPattern: /\/assets\/(wllama-.*\.wasm|lib-.*\.js)$/, handler: 'CacheFirst', options: { cacheName: 'nova-ai-engines' } },
           { urlPattern: /\/ocr\/[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'nova-ocr-engine' } },
+          { urlPattern: /\/selfie\/[^/]+$/, handler: 'CacheFirst', options: { cacheName: 'nova-selfie' } },
           // voix naturelles (Piper) : moteur ONNX et phonémiseur gardés après le premier usage
-          { urlPattern: /^https:\/\/(cdnjs\.cloudflare\.com\/ajax\/libs\/onnxruntime-web|cdn\.jsdelivr\.net\/npm\/@diffusionstudio\/piper-wasm)\//, handler: 'CacheFirst', options: { cacheName: 'nova-tts-engine', cacheableResponse: { statuses: [0, 200] } } },
+          { urlPattern: /^https:\/\/(cdnjs\.cloudflare\.com\/ajax\/libs\/onnxruntime-web|cdn\.jsdelivr\.net\/npm\/(?:@diffusionstudio\/piper-wasm|onnxruntime-web@[\d.]+))\//, handler: 'CacheFirst', options: { cacheName: 'nova-tts-engine', cacheableResponse: { statuses: [0, 200] } } },
         ],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
       },

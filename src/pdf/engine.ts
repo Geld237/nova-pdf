@@ -23,7 +23,7 @@ export async function openPdfWithPassword(
 ): Promise<{ doc: PDFDocumentProxy; password?: string }> {
   let password: string | undefined;
   // pdf.js transfère le buffer au worker : on lui passe une copie.
-  const task = pdfjs.getDocument({ data: bytes.slice() });
+  const task = pdfjs.getDocument({ data: bytes.slice(), fontExtraProperties: true });
   task.onPassword = (update: (pw: string) => void, reason: number) => {
     Promise.resolve(askPassword(reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD)).then((pw) => {
       if (pw === null) task.destroy();

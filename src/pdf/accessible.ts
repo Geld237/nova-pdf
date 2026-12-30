@@ -31,7 +31,7 @@ const mul = (m: Mat, n: Mat): Mat => [
 ];
 
 /** Emplacements des images d'une page (coordonnées écran, échelle 1). */
-async function imageBoxes(doc: PDFDocumentProxy, i: number): Promise<{ x: number; y: number; w: number; h: number }[]> {
+export async function imageBoxes(doc: PDFDocumentProxy, i: number): Promise<{ x: number; y: number; w: number; h: number }[]> {
   const page = await doc.getPage(i + 1);
   const vp = page.getViewport({ scale: 1 });
   const ops = await page.getOperatorList();

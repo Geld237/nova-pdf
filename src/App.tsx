@@ -2288,6 +2288,7 @@ export default function App() {
           start={page}
           bytes={doc.bytes}
           fingerprint={doc.fingerprint}
+          name={doc.name}
           annotations={doc.annotations}
           onExit={(p) => {
             setPresenting(false);

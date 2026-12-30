@@ -10,7 +10,7 @@ export interface ChatMessage {
   images?: string[];
 }
 
-const VISION_RE = /llava|vision|-vl|vl:|moondream|gemma3|minicpm-v|bakllava|qwen2\.5vl|qwen2-vl|granite3\.2-vision|llama4/i;
+const VISION_RE = /llava|vision|-vl|vl:|moondream|gemma3|minicpm-v|bakllava|qwen2\.5vl|qwen2-vl|qwen4|granite3\.2-vision|llama4/i;
 
 export type ProviderId = 'auto' | 'webllm' | 'cpu' | 'ollama' | 'cloud';
 
@@ -44,6 +44,14 @@ export const CLOUD_PRESETS: CloudPreset[] = [
   { id: 'mistral', label: 'Mistral AI (France)', url: 'https://api.mistral.ai/v1', model: 'mistral-small-latest', keyUrl: 'https://console.mistral.ai/api-keys', note: 'Offre gratuite « Experiment », hébergé en Europe.', vision: true },
   { id: 'openrouter', label: 'OpenRouter', url: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct:free', keyUrl: 'https://openrouter.ai/keys', note: 'Accès à de nombreux modèles, dont des gratuits (« :free »).', vision: false },
   { id: 'custom', label: 'Autre (compatible OpenAI, LM Studio…)', url: 'http://localhost:1234/v1', model: '', keyUrl: '', note: 'Adresse de votre propre serveur.', vision: false },
+];
+
+/** Modèles Ollama conseillés (la mémoire indiquée est celle du modèle quantifié en 4 bits). */
+export const OLLAMA_SUGGESTED = [
+  { id: 'qwen3.5:4b', label: 'Qwen 3.5 4B — bon compromis, ≈ 3 Go de mémoire' },
+  { id: 'qwen3.5:9b', label: 'Qwen 3.5 9B — très bon, ≈ 6 Go' },
+  { id: 'qwen4:35b-a3b', label: 'Qwen 4 35B-A3B (déc. 2026) — le plus fort, lit aussi les images ; rapide car seuls 3 milliards de paramètres travaillent à chaque mot, mais il faut ≈ 21 à 25 Go de mémoire (RAM + carte graphique)' },
+  { id: 'qwen2.5vl:3b', label: 'Qwen 2.5 VL 3B — images et graphiques, ≈ 3 Go' },
 ];
 
 export const cloudReady = (s: AiSettings) => s.provider === 'cloud' && !!s.cloudUrl && (!!s.cloudKey || s.cloudPreset === 'custom');
@@ -598,7 +606,7 @@ async function chatInner(
   const generate = async () => {
     const eng = await ensureWebLLM(settings.webllmModel, onProgress);
     engineLabel = `carte graphique (${engineModel.replace(/-Instruct.*$/, '')})`;
-    const noThink = /qwen3/i.test(engineModel) ? { extra_body: { enable_thinking: false } } : {};
+    const noThink = /qwen3|qwen4/i.test(engineModel) ? { extra_body: { enable_thinking: false } } : {};
     const stream = await eng.chat.completions.create({ messages, stream: true, temperature: 0.3, ...noThink } as never) as AsyncIterable<{ choices?: { delta?: { content?: string } }[] }>;
     for await (const part of stream) {
       if (signal?.aborted) {
@@ -664,7 +672,8 @@ async function ollamaChat(settings: AiSettings, messages: ChatMessage[], onToken
   const res = await ollamaFetch(`${settings.ollamaUrl.replace(/\/$/, '')}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages, stream: true, options: { temperature: 0.3 } }),
+    // modèles « qui réfléchissent » (Qwen 3, Qwen 4…) : réponse directe, sans long raisonnement préalable
+    body: JSON.stringify({ model, messages, stream: true, options: { temperature: 0.3 }, ...(/qwen3|qwen4|deepseek-r1|magistral|gpt-oss/i.test(model) ? { think: false } : {}) }),
     signal,
   }).catch(() => {
     throw new Error(

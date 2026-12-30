@@ -92,7 +92,7 @@ const CATALOG: { group: string; items: { id: string; label: string; icon: IconNa
     items: [
       { id: 'create', label: 'Créer un PDF', icon: 'create', color: ['#5fe07a', '#34c759'], keywords: 'images vierge texte word docx excel xlsx powerpoint pptx odt html page web markdown convertir en pdf' },
       { id: '@scan', label: 'Scanner', icon: 'scan', color: ['#8e8e93', '#636366'], keywords: 'caméra photo' },
-      { id: 'convert', label: 'Convertir', icon: 'convert', color: ['#ff6961', '#ff3b30'], keywords: 'word docx html images excel xlsx tableau powerpoint pptx' },
+      { id: 'convert', label: 'Convertir', icon: 'convert', color: ['#ff6961', '#ff3b30'], keywords: 'word docx html images excel xlsx tableau powerpoint pptx latex tex overleaf markdown png jpg audio transcription transcrire whisper sous-titres srt mp3 enregistrement' },
       { id: 'export', label: 'Exporter', icon: 'export', color: ['#64d2ff', '#32ade6'], keywords: 'png jpg texte markdown' },
       { id: '!snapshot', label: 'Capture', icon: 'snapshot', color: ['#5ac8fa', '#007aff'], keywords: 'capture zone image png copier screenshot' },
       { id: 'ocr', label: 'OCR', icon: 'ocr', color: ['#ffd60a', '#ffcc00'], keywords: 'reconnaissance texte scan cherchable' },
