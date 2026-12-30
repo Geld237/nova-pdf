@@ -1,4 +1,5 @@
 import { ColorPicker } from './ColorPicker';
+import { WhatsNew } from './WhatsNew';
 import { getPolicy, policySource } from '../policy';
 import { customFonts, onFontsChange, removeFont } from '../fonts';
 import { useEffect, useState } from 'react';
@@ -267,6 +268,7 @@ function DocInfoView({ doc }: { doc: DocInfo }) {
 }
 
 function Updates({ notify }: { notify: (m: string) => void }) {
+  const [news, setNews] = useState(false);
   const [, force] = useState(0);
   const [remote, setRemote] = useState<RemoteVersion | null>(null);
   const [remoteErr, setRemoteErr] = useState<string | null>(null);
@@ -308,7 +310,7 @@ function Updates({ notify }: { notify: (m: string) => void }) {
     <div className="col">
       <table className="info-table">
         <tbody>
-          <tr><th>Version</th><td>{APP_VERSION}</td></tr>
+          <tr><th>Version</th><td>{APP_VERSION} <button className="link" onClick={() => setNews(true)}>Quoi de neuf ?</button>{news && <WhatsNew force onClose={() => setNews(false)} />}</td></tr>
           <tr><th>Plateforme</th><td>{platformName()}{isNative ? ' (application)' : ''}</td></tr>
           <tr><th>Révision</th><td><code>{APP_COMMIT ? APP_COMMIT.slice(0, 7) : 'locale'}</code></td></tr>
           <tr><th>Compilée le</th><td>{new Date(BUILD_DATE).toLocaleString('fr-FR')}</td></tr>

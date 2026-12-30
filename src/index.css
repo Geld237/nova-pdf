@@ -1234,3 +1234,9 @@ body.synctex-armed [data-page] { cursor: crosshair !important; }
 .pres-rec.paused { animation: none; opacity: .6; }
 @keyframes rec-blink { 50% { opacity: .45; } }
 .pres-toast { position: fixed; z-index: 50; left: 50%; bottom: 80px; transform: translateX(-50%); background: rgba(20,20,30,.92); color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 13px; max-width: 70vw; }
+.whatsnew { max-height: 86vh; overflow: auto; }
+.whatsnew h2 { margin: 0; font-size: 19px; }
+.whatsnew h3 { margin: 6px 0 2px; font-size: 15px; }
+.whatsnew ul { margin: 4px 0; padding-left: 18px; display: grid; gap: 5px; font-size: 13.5px; }
+.wn-greet { margin: 0; padding: 10px 12px; border-radius: 10px; background: linear-gradient(90deg, #c62828, #2e7d32); color: #fff; font-weight: 600; }
+.wn-sign { margin: 4px 0 0; font-style: italic; color: var(--muted, #666); }

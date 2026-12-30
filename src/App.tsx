@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WhatsNew } from './components/WhatsNew';
 import { extractAllText, getOutline, openPdfWithPassword, type PDFDocumentProxy } from './pdf/engine';
 import { unlockPdf } from './pdf/security';
 import { isNative, isTauri, listenOpenedFiles, nativeOpenPdfs, saveFile, writeNativeFile, clickInput } from './platform';
@@ -2282,6 +2283,7 @@ export default function App() {
           }}
         />
       )}
+      <WhatsNew />
       {presenting && doc && (
         <Presentation
           pdf={doc.pdf}

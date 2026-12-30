@@ -1,0 +1,46 @@
+{
+  "author": "Georges Eloundou",
+  "versions": [
+    {
+      "version": "1.8.2",
+      "date": "2026-12-30",
+      "items": [
+        "Après chaque mise à jour, une fenêtre « Nouveautés » présente ce qui a changé (à revoir à tout moment dans Infos et paramètres)."
+      ]
+    },
+    {
+      "version": "1.8.1",
+      "date": "2026-12-30",
+      "items": [
+        "Autorisations caméra et micro pour Android, iPhone, iPad et Mac."
+      ]
+    },
+    {
+      "version": "1.8.0",
+      "date": "2026-12-30",
+      "items": [
+        "Présentation : caméra incrustée sur les diapositives (rond, carré, étoile, hexagone, cœur), dans un coin ou n'importe où, taille réglable.",
+        "Présentation : arrière-plan flou, couleur, image fournie ou votre propre image, détourage fait sur l'appareil.",
+        "Présentation : enregistrement en vidéo (diapositives, annotations, pointeur, caméra et micro) ou en audio seul, avec pause.",
+        "Un seul outil « Convertir » : ce PDF vers d'autres formats, des fichiers vers PDF, et l'audio vers le texte.",
+        "PDF vers Word : la mise en page est conservée (polices, couleurs, colonnes, tableaux, images, en-têtes et pieds de page).",
+        "PDF vers LaTeX : un projet prêt pour Overleaf, avec la bibliographie et les citations.",
+        "Références : extraction plus fiable (remerciements, annexes et notes écartés) et rapport de vérification.",
+        "Transcription d'un audio ou d'une vidéo sur l'appareil (Whisper), avec sous-titres SRT et VTT.",
+        "Qwen 4 proposé avec Ollama."
+      ]
+    },
+    {
+      "version": "1.7.0",
+      "date": "2026-12-28",
+      "items": [
+        "Word, Excel, PowerPoint, OpenDocument, HTML et pages web vers PDF, sans connexion.",
+        "Facture électronique Factur-X, niveaux de gris, livret, découpe des doubles pages.",
+        "Vérification PDF/A et PDF/UA, version accessible pour les lecteurs d'écran, réécriture « Facile à lire ».",
+        "Modèles Qwen 3.5, questions sur toute la bibliothèque, lecture des images par l'IA locale.",
+        "Bibliothèque de références (DOI, arXiv, ISBN, BibTeX), articles rétractés signalés, lien PDF ↔ LaTeX (SyncTeX).",
+        "Voix naturelles hors ligne, signatures horodatées, version organisation, catalogue d'extensions."
+      ]
+    }
+  ]
+}
